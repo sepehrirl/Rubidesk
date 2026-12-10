@@ -72,20 +72,17 @@ type sendMessageRequest struct {
 func main() {
 	apiToken := strings.TrimSpace(os.Getenv("RUBIDESK_API_TOKEN"))
 	sessionPassword := os.Getenv("SESSION_PASSPHRASE")
-	if apiToken == "" || sessionPassword == "" {
-		log.Fatal("RUBIDESK_API_TOKEN and SESSION_PASSPHRASE must be configured")
+	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if err := validateRuntimeConfig(apiToken, sessionPassword, databaseURL); err != nil {
+		log.Fatal("RUBIDESK_API_TOKEN and SESSION_PASSPHRASE must each be at least 32 bytes, and DATABASE_URL must be configured")
 	}
 
-	var identityDB *sql.DB
-	var identity *identityStore
-	if databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); databaseURL != "" {
-		db, err := openIdentityDB(context.Background(), databaseURL)
-		if err != nil { log.Fatalf("identity database: %v", err) }
-		migration, err := os.ReadFile(filepath.Join("migrations", "0001_identity.sql"))
-		if err != nil { log.Fatalf("read identity migration: %v", err) }
-		if _, err := db.Exec(string(migration)); err != nil { log.Fatalf("apply identity migration: %v", err) }
-		identityDB, identity = db, newIdentityStore(db)
-	}
+	db, err := openIdentityDB(context.Background(), databaseURL)
+	if err != nil { log.Fatalf("identity database: %v", err) }
+	migration, err := os.ReadFile(filepath.Join("migrations", "0001_identity.sql"))
+	if err != nil { _ = db.Close(); log.Fatalf("read identity migration: %v", err) }
+	if _, err := db.Exec(string(migration)); err != nil { _ = db.Close(); log.Fatalf("apply identity migration: %v", err) }
+	identityDB, identity := db, newIdentityStore(db)
 
 	dataDir := os.Getenv("DATA_DIR")
 	if dataDir == "" {
