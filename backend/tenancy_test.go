@@ -340,3 +340,50 @@ func TestTenantRestoreWithoutSavedSessionDoesNotLaunch(t *testing.T) {
 	default:
 	}
 }
+
+
+// TestTenantSavedSessionValidationRejectsCorruptDatabase ensures a file that
+// merely exists is not treated as a recoverable session when SQLite cannot
+// read it.
+func TestTenantSavedSessionValidationRejectsCorruptDatabase(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "root-secret")
+	path, err := manager.sessionFile("usr-corrupt")
+	if err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("this is not a SQLite database"), 0600); err != nil { t.Fatal(err) }
+	if err := manager.validateSavedSession("usr-corrupt"); err == nil {
+		t.Fatal("corrupt session database was accepted")
+	}
+}
+
+// TestTenantSavedSessionValidationRejectsWrongPassphrase ensures an encrypted
+// session cannot be mistaken for an empty or fresh account when its key differs.
+func TestTenantSavedSessionValidationRejectsWrongPassphrase(t *testing.T) {
+	root := t.TempDir()
+	manager := newTenantAccountManager(root, "expected-root-secret")
+	path, err := manager.sessionFile("usr-wrong-key")
+	if err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
+	store, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(path, storage.SQLiteSuffix), "different-root-secret")
+	if err != nil { t.Fatal(err) }
+	if err := store.Save(storage.Record{Phone:"09120000000", Auth:"auth-secret", GUID:"guid", UserAgent:"test", PrivateKey:"private-key"}); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := manager.validateSavedSession("usr-wrong-key"); err == nil {
+		t.Fatal("session encrypted with another key was accepted")
+	}
+}
+
+// TestTenantSavedSessionValidationRejectsEmptyDatabase ensures an empty
+// SQLite database is not treated as a successful saved login.
+func TestTenantSavedSessionValidationRejectsEmptyDatabase(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "root-secret")
+	path, err := manager.sessionFile("usr-empty")
+	if err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
+	store, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(path, storage.SQLiteSuffix), manager.sessionPassphrase("usr-empty"))
+	if err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := manager.validateSavedSession("usr-empty"); err == nil {
+		t.Fatal("empty session database was accepted")
+	}
+}
