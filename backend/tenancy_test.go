@@ -77,3 +77,29 @@ func TestTenantSessionPassphrasesAreUserSpecificAndStable(t *testing.T) {
 	if aliceFirst == "" || aliceFirst != aliceAgain { t.Fatal("same user must receive stable non-empty session key") }
 	if aliceFirst == bob { t.Fatal("different users must receive different session keys") }
 }
+
+
+func TestTenantStopDoesNotAffectOtherUsers(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "high-entropy-test-root-secret")
+	alice, err := manager.tenant("usr-alice")
+	if err != nil { t.Fatal(err) }
+	bob, err := manager.tenant("usr-bob")
+	if err != nil { t.Fatal(err) }
+
+	alice.mu.Lock()
+	alice.auth = authSnapshot{Status:"awaiting_verification", AttemptID:"alice-attempt", ChallengeID:"alice-challenge"}
+	alice.challenge = &pendingChallenge{id:"alice-challenge", answer:make(chan string, 1)}
+	alice.mu.Unlock()
+	bob.mu.Lock()
+	bob.auth = authSnapshot{Status:"awaiting_verification", AttemptID:"bob-attempt", ChallengeID:"bob-challenge"}
+	bob.challenge = &pendingChallenge{id:"bob-challenge", answer:make(chan string, 1)}
+	bob.mu.Unlock()
+
+	manager.Stop("usr-alice")
+	aliceStatus, _ := manager.Status("usr-alice")
+	bobStatus, _ := manager.Status("usr-bob")
+	if aliceStatus.Status != "signed_out" { t.Fatalf("Alice status = %q, want signed_out", aliceStatus.Status) }
+	if bobStatus.Status != "awaiting_verification" || bobStatus.ChallengeID != "bob-challenge" {
+		t.Fatalf("stopping Alice changed Bob's state: %+v", bobStatus)
+	}
+}
