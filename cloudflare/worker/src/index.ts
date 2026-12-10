@@ -38,6 +38,8 @@ export default {
       }
       headers.set("authorization", "Bearer " + env.RUBIDESK_API_TOKEN);
     }
+    const clientIP = request.headers.get("cf-connecting-ip");
+    if (clientIP) headers.set("cf-connecting-ip", clientIP);
     const contentType = request.headers.get("content-type");
     if (contentType) headers.set("content-type", contentType);
     const upstream = await fetch(upstreamUrl, {
