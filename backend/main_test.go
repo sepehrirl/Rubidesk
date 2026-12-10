@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestValidPhone(t *testing.T) {
 	tests := []struct {
@@ -32,5 +36,47 @@ func TestValidObjectGUID(t *testing.T) {
 		if validObjectGUID(value) {
 			t.Fatalf("expected %q to be rejected", value)
 		}
+	}
+}
+
+
+func TestProtectedRoutesRequireBearerToken(t *testing.T) {
+	s := &service{
+		apiToken: "test-secret-token",
+		auth:     authSnapshot{Status: "signed_out"},
+	}
+	handler := s.routes()
+
+	tests := []struct {
+		name       string
+		token      string
+		wantStatus int
+	}{
+		{name: "missing token", wantStatus: http.StatusUnauthorized},
+		{name: "wrong token", token: "wrong-token", wantStatus: http.StatusUnauthorized},
+		{name: "valid token", token: "test-secret-token", wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/v1/auth/status", nil)
+			if tt.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tt.token)
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantStatus)
+			}
+		})
+	}
+}
+
+func TestHealthEndpointRemainsPublic(t *testing.T) {
+	s := &service{apiToken: "test-secret-token"}
+	recorder := httptest.NewRecorder()
+	s.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want %d", recorder.Code, http.StatusOK)
 	}
 }
