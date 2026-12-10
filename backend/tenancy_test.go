@@ -477,3 +477,35 @@ func TestTenantStopAllPreservesEncryptedSessionForFreshManager(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if got == nil || *got != want { t.Fatalf("reopened session = %+v, want %+v", got, want) }
 }
+
+
+func TestEnsurePrivateTenantDirRestrictsExistingPermissions(t *testing.T) {
+	root := t.TempDir()
+	dir, err := userStorageDir(root, "usr-private-mode")
+	if err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+	if err := os.Chmod(filepath.Dir(dir), 0755); err != nil { t.Fatal(err) }
+	if err := os.Chmod(dir, 0755); err != nil { t.Fatal(err) }
+
+	got, err := ensurePrivateTenantDir(root, "usr-private-mode")
+	if err != nil { t.Fatalf("ensure private tenant dir: %v", err) }
+	if got != dir { t.Fatalf("directory = %q, want %q", got, dir) }
+	for _, candidate := range []string{filepath.Dir(dir), dir} {
+		info, err := os.Stat(candidate)
+		if err != nil { t.Fatal(err) }
+		if info.Mode().Perm() != 0700 {
+			t.Fatalf("permissions for %q = %04o, want 0700", candidate, info.Mode().Perm())
+		}
+	}
+}
+
+func TestEnsurePrivateTenantDirRejectsSymlinkedUsersDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "users")); err != nil {
+		t.Skipf("symlink unavailable on this platform: %v", err)
+	}
+	if _, err := ensurePrivateTenantDir(root, "usr-symlink"); err == nil {
+		t.Fatal("symlinked users directory was accepted")
+	}
+}
