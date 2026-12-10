@@ -79,24 +79,42 @@ func (m *tenantAccountManager) Start(userID, phone string) (authSnapshot, error)
 	if !validPhone(phone) {
 		return authSnapshot{}, errors.New("invalid phone")
 	}
+	return m.start(userID, phone, false)
+}
+
+// start restores from an existing encrypted session when restoring is true.
+// An empty phone is intentional: ParsRubika loads the saved auth record from
+// SQLite and only needs a phone if it must perform a fresh sign-in.
+func (m *tenantAccountManager) start(userID, phone string, restoring bool) (authSnapshot, error) {
 	tenant, err := m.tenant(userID)
-	if err != nil { return authSnapshot{}, err }
+	if err != nil {
+		return authSnapshot{}, err
+	}
 	tenant.mu.Lock()
-	if tenant.auth.Status == "starting" || tenant.auth.Status == "awaiting_verification" || tenant.auth.Status == "authenticating" {
+	switch tenant.auth.Status {
+	case "starting", "restoring", "awaiting_verification", "authenticating":
 		tenant.mu.Unlock()
 		return authSnapshot{}, errTenantAuthInProgress
-	}
-	if tenant.auth.Status == "authenticated" {
+	case "authenticated":
 		tenant.mu.Unlock()
 		return authSnapshot{}, errTenantAlreadyConnected
 	}
 	attemptID, err := randomID()
-	if err != nil { tenant.mu.Unlock(); return authSnapshot{}, err }
+	if err != nil {
+		tenant.mu.Unlock()
+		return authSnapshot{}, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if tenant.cancel != nil { tenant.cancel() }
+	if tenant.cancel != nil {
+		tenant.cancel()
+	}
 	tenant.cancel = cancel
 	tenant.challenge = nil
-	tenant.auth = authSnapshot{Status:"starting", AttemptID:attemptID}
+	status := "starting"
+	if restoring {
+		status = "restoring"
+	}
+	tenant.auth = authSnapshot{Status: status, AttemptID: attemptID}
 	snapshot := tenant.auth
 	tenant.mu.Unlock()
 
@@ -104,6 +122,33 @@ func (m *tenantAccountManager) Start(userID, phone string) (authSnapshot, error)
 	return snapshot, nil
 }
 
+// sessionFile returns the SQLite filename used by WithSQLiteSessionPassphrase,
+// which appends the .session suffix to the supplied base path.
+func (m *tenantAccountManager) sessionFile(userID string) (string, error) {
+	dir, err := userStorageDir(m.dataDir, userID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "rubidesk-session.session"), nil
+}
+
+func (m *tenantAccountManager) hasSavedSession(userID string) bool {
+	path, err := m.sessionFile(userID)
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// Restore never starts a fresh phone sign-in: only an existing session
+// database can trigger this path.
+func (m *tenantAccountManager) Restore(userID string) (authSnapshot, error) {
+	if !m.hasSavedSession(userID) {
+		return authSnapshot{Status: "signed_out"}, nil
+	}
+	return m.start(userID, "", true)
+}
 func (m *tenantAccountManager) run(ctx context.Context, userID string, tenant *tenantAccount, attemptID, phone string) {
 	dir, err := userStorageDir(m.dataDir, userID)
 	if err != nil { m.fail(tenant, attemptID, "account_storage_unavailable"); return }
@@ -179,10 +224,16 @@ func (m *tenantAccountManager) waitForVerification(ctx context.Context, tenant *
 
 func (m *tenantAccountManager) Status(userID string) (authSnapshot, error) {
 	tenant, err := m.tenant(userID)
-	if err != nil { return authSnapshot{}, err }
+	if err != nil {
+		return authSnapshot{}, err
+	}
 	tenant.mu.RLock()
-	defer tenant.mu.RUnlock()
-	return tenant.auth, nil
+	snapshot := tenant.auth
+	tenant.mu.RUnlock()
+	if snapshot.Status == "signed_out" && m.hasSavedSession(userID) {
+		return m.Restore(userID)
+	}
+	return snapshot, nil
 }
 
 func (m *tenantAccountManager) Verify(userID, attemptID, challengeID, code string) error {
@@ -220,8 +271,17 @@ func (m *tenantAccountManager) Stop(userID string) {
 	tenant.cancel, tenant.account, tenant.challenge = nil, nil, nil
 	tenant.auth = authSnapshot{Status:"signed_out"}
 	tenant.mu.Unlock()
-	if cancel != nil { cancel() }
-	if acc != nil { _ = acc.Close() }
+	if cancel != nil {
+		cancel()
+	}
+	if acc != nil {
+		_ = acc.Close()
+	}
+	// Explicit logout deletes only this user's persisted session. StopAll,
+	// used for graceful process shutdown, deliberately preserves sessions.
+	if path, err := m.sessionFile(userID); err == nil {
+		_ = os.Remove(path)
+	}
 }
 
 func (m *tenantAccountManager) StopAll() {
