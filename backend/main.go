@@ -49,6 +49,7 @@ type service struct {
 	cancel          context.CancelFunc
 	identity        *identityStore
 	limiter         *rateLimiter
+	tenantAccounts  *tenantAccountManager
 }
 
 type startRequest struct {
@@ -98,6 +99,7 @@ func main() {
 		limiter:         newRateLimiter(5, 15*time.Minute),
 		sessionPassword: sessionPassword,
 		dataDir:         dataDir,
+		tenantAccounts:  newTenantAccountManager(dataDir, sessionPassword),
 		auth:            authSnapshot{Status: "signed_out"},
 	}
 
@@ -120,6 +122,7 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdownCtx)
 		s.stopAccount()
+		if s.tenantAccounts != nil { s.tenantAccounts.StopAll() }
 	}()
 
 	log.Printf("RubiDesk ParsRubika bridge listening on %s", server.Addr)
