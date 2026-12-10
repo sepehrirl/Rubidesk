@@ -32,7 +32,7 @@ export default {
       // Worker credential and user session token use separate headers.
       headers.set("x-rubidesk-worker-token", env.RUBIDESK_API_TOKEN);
       const userAuthorization = request.headers.get("authorization");
-      if (url.pathname === "/v1/app/logout" && userAuthorization) {
+      if ((url.pathname === "/v1/app/logout" || url.pathname === "/v1/app/session") && userAuthorization) {
         headers.set("authorization", userAuthorization);
       }
     } else {
