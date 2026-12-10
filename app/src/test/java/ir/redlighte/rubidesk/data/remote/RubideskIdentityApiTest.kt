@@ -40,6 +40,19 @@ class RubideskIdentityApiTest {
     }
 
     @Test
+    fun restoreSessionUsesAuthenticatedRestoreRoute() = runBlocking {
+        lateinit var connection: RecordingConnection
+        val api = RubideskApi("https://gateway.example") {
+            RecordingConnection(it).also { created -> connection = created }
+        }
+
+        api.restoreSession("rdb_user_session_token")
+
+        assertEquals("/v1/auth/restore", connection.url.path)
+        assertEquals("Bearer rdb_user_session_token", connection.getRequestProperty("Authorization"))
+    }
+
+    @Test
     fun loginDoesNotSendAnExistingUserBearerToken() = runBlocking {
         lateinit var connection: RecordingConnection
         val api = RubideskApi("https://gateway.example") {
