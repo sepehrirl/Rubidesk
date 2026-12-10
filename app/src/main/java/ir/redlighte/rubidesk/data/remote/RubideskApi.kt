@@ -9,7 +9,6 @@ import java.net.URL
 /** HTTPS client for the Cloudflare gateway. The APK never stores the bridge secret. */
 class RubideskApi(
     private val baseUrl: String,
-    private val accessToken: String? = null,
     private val connectionFactory: (URL) -> HttpURLConnection = {
         it.openConnection() as HttpURLConnection
     }
@@ -39,7 +38,7 @@ class RubideskApi(
     suspend fun sendMessage(chatGuid: String, text: String) =
         request("POST", "/v1/messages", JSONObject().put("object_guid", chatGuid).put("text", text))
 
-    private suspend fun request(method: String, path: String, body: JSONObject? = null, bearerToken: String? = accessToken): JSONObject =
+    private suspend fun request(method: String, path: String, body: JSONObject? = null, bearerToken: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val base = baseUrl.trim().trimEnd('/')
             require(isSecureApiBaseUrl(base)) { "A valid HTTPS RubiDesk API address is required." }
