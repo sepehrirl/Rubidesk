@@ -57,6 +57,22 @@ are not authorization credentials. Every read and send operation must use
 the resolved user's account, with tests proving that user A cannot read or
 send through user B's account.
 
+## Identity foundation added
+
+The backend now contains password-verifier and access-token primitives:
+- Argon2id password hashes with a random per-password salt and bounded
+  verification parameters.
+- Random 256-bit opaque bearer tokens; only a SHA-256 digest is intended for
+  database storage.
+- PostgreSQL migration `migrations/0001_identity.sql` for app users and
+  revocable, expiring sessions.
+
+These are primitives and a schema only. Registration/login endpoints,
+database repository operations, token middleware, rate limiting, and session
+revocation are not wired into the HTTP service yet. Do not treat the bridge as
+having app-user authentication until those pieces and their integration tests
+are complete.
+
 ## Delivery sequence
 
 1. **Tenant storage primitive** — deterministic opaque per-user path derivation
