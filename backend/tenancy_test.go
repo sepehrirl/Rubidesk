@@ -479,6 +479,49 @@ func TestTenantStopAllPreservesEncryptedSessionForFreshManager(t *testing.T) {
 }
 
 
+func TestTenantSessionBackupRecoversMissingPrimary(t *testing.T) {
+	root := t.TempDir()
+	manager := newTenantAccountManager(root, "backup-root-secret")
+	const userID = "usr-backup"
+	path, err := manager.sessionFile(userID)
+	if err != nil { t.Fatal(err) }
+	dir, err := ensurePrivateTenantDir(root, userID)
+	if err != nil { t.Fatal(err) }
+	store, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(path, storage.SQLiteSuffix), manager.sessionPassphrase(userID))
+	if err != nil { t.Fatal(err) }
+	want := storage.Record{Phone:"09120000000", Auth:"backup-auth", GUID:"backup-guid", UserAgent:"backup test", PrivateKey:"backup-key"}
+	if err := store.Save(want); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := manager.backupSession(userID); err != nil { t.Fatalf("backup: %v", err) }
+	backupInfo, err := os.Stat(filepath.Join(dir, "rubidesk-session.session.backup"))
+	if err != nil { t.Fatal(err) }
+	if backupInfo.Mode().Perm() != 0600 { t.Fatalf("backup permissions = %04o, want 0600", backupInfo.Mode().Perm()) }
+	if err := os.Remove(path); err != nil { t.Fatal(err) }
+	if err := manager.recoverSessionBackup(userID); err != nil { t.Fatalf("recover: %v", err) }
+	if err := manager.validateSavedSession(userID); err != nil { t.Fatalf("recovered session invalid: %v", err) }
+}
+
+func TestTenantRestoreFallsBackToValidBackupWhenPrimaryIsCorrupt(t *testing.T) {
+	root := t.TempDir()
+	manager := newTenantAccountManager(root, "backup-root-secret")
+	const userID = "usr-corrupt-primary"
+	path, err := manager.sessionFile(userID)
+	if err != nil { t.Fatal(err) }
+	if _, err := ensurePrivateTenantDir(root, userID); err != nil { t.Fatal(err) }
+	store, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(path, storage.SQLiteSuffix), manager.sessionPassphrase(userID))
+	if err != nil { t.Fatal(err) }
+	if err := store.Save(storage.Record{Phone:"09120000000", Auth:"good-auth", GUID:"good-guid", UserAgent:"backup test", PrivateKey:"good-key"}); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := manager.backupSession(userID); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("corrupt database"), 0600); err != nil { t.Fatal(err) }
+	manager.launch = func(context.Context, string, *tenantAccount, string, string) {}
+	snapshot, err := manager.Restore(userID)
+	if err != nil { t.Fatalf("restore: %v", err) }
+	if snapshot.Status != "restoring" { t.Fatalf("status = %q, want restoring", snapshot.Status) }
+	if err := manager.validateSavedSession(userID); err != nil { t.Fatalf("backup was not restored: %v", err) }
+	manager.StopAll()
+}
+
 func TestEnsurePrivateTenantDirRestrictsExistingPermissions(t *testing.T) {
 	root := t.TempDir()
 	dir, err := userStorageDir(root, "usr-private-mode")
