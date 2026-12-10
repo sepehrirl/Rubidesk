@@ -126,3 +126,12 @@ strict network/origin restriction so the bridge cannot be reached around the
 Worker, a shared rate limiter for multiple bridge instances, and end-to-end
 testing against a deployed HTTPS Worker and persistent backend. Until those
 are complete, do not deploy or claim a live Rubika connection.
+
+
+## WebSocket lifecycle and reconnect semantics
+
+The ParsRubika account library already owns WebSocket reconnection: `Account.Listen` runs a reconnect loop with exponential backoff, a capped delay, jitter, and a reset after a successful handshake. Keep-alive work is scoped to each connection and is cancelled when that connection drops. RubiDesk must not add a second reconnect loop around this behavior.
+
+The tenant manager treats `authenticated` as the account-session state, not a guarantee that a WebSocket is currently online. A transient socket drop therefore does not immediately clear the account or mark the user signed out; ParsRubika keeps retrying under the same account runner. Only a terminal return from `Listen` while the same attempt is still current marks the tenant `disconnected`. Context cancellation (logout or shutdown) is intentional and must never overwrite the resulting `signed_out` state. A stale runner also cannot overwrite a newer attempt.
+
+Lifecycle tests cover the authenticated state during a reconnect window, terminal listener failure, and logout cancellation. A live Rubika WebSocket outage/recovery test remains an external integration test because it requires the real service.
