@@ -86,14 +86,26 @@ The repository now also includes a PostgreSQL-backed identity store for atomic r
 6. **Persistence and operations** — durable session storage, backup/restore,
    cleanup, rate limits, observability without secrets, and deployment tests.
 
-## Current status — not production-ready
+## Current status — tenant API wired; not production-ready
 
-The bridge still has a single global account.Account, one shared auth state,
-one shared challenge, and one shared encrypted session path. The `userStorageDir`
-helper only derives a safe opaque path; it is not wired into account creation.
-As a safety measure, all Rubika auth, chats, and message routes now return
-`503 multi_user_isolation_not_ready` even when the shared bridge credential is
-valid. App identity endpoints remain available, but Rubika account operations
-are intentionally unavailable until the per-user account manager and
-cross-tenant isolation tests are complete. Do not expose a build as connected
-to Rubika or claim multi-user support before that work and deployment checks pass.
+The per-user account manager is now connected to the public Rubika API routes.
+Every `/v1/auth/*`, `/v1/chats*`, and `/v1/messages` request passes through
+both Worker-credential validation and app-user bearer-token authentication.
+The verified internal user ID is placed in request context by the identity
+middleware; route handlers never accept a client-supplied user ID. Account
+lifecycle, challenge state, cancellation, account lookup, encrypted session
+path, and derived session passphrase are scoped to that user.
+
+The Cloudflare Worker now sends its private bridge credential in
+`X-RubiDesk-Worker-Token` and forwards the caller's app-user bearer token
+separately. The Android API client requires that app token for every Rubika
+account operation. Tests cover bridge-only and missing-user-token rejection,
+per-user status/challenge separation, cross-user verification denial, and
+logout isolation. Legacy global-account handler code remains in the source
+but is not bound to public routes.
+
+**Still blocking production:** durable encrypted session storage and recovery,
+strict network/origin restriction so the bridge cannot be reached around the
+Worker, a shared rate limiter for multiple bridge instances, and end-to-end
+testing against a deployed HTTPS Worker and persistent backend. Until those
+are complete, do not deploy or claim a live Rubika connection.
