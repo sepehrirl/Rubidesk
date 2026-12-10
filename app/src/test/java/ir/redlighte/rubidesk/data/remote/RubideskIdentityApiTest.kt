@@ -27,6 +27,19 @@ class RubideskIdentityApiTest {
     }
 
     @Test
+    fun rubikaAccountRequestsRequireAndSendAppUserBearerToken() = runBlocking {
+        lateinit var connection: RecordingConnection
+        val api = RubideskApi("https://gateway.example") {
+            RecordingConnection(it).also { created -> connection = created }
+        }
+
+        api.authStatus("rdb_user_session_token")
+
+        assertEquals("/v1/auth/status", connection.url.path)
+        assertEquals("Bearer rdb_user_session_token", connection.getRequestProperty("Authorization"))
+    }
+
+    @Test
     fun loginDoesNotSendAnExistingUserBearerToken() = runBlocking {
         lateinit var connection: RecordingConnection
         val api = RubideskApi("https://gateway.example") {
