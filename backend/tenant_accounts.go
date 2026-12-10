@@ -165,16 +165,17 @@ func copySessionFile(source, destination string) error {
 	in, err := os.Open(source)
 	if err != nil { return err }
 	defer in.Close()
-	tmp := destination + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	out, err := os.CreateTemp(filepath.Dir(destination), ".rubidesk-session-copy-*")
 	if err != nil { return err }
+	tmp := out.Name()
+	defer os.Remove(tmp)
+	if err := out.Chmod(0600); err != nil { _ = out.Close(); return err }
 	_, copyErr := io.Copy(out, in)
 	if copyErr == nil { copyErr = out.Sync() }
 	closeErr := out.Close()
-	if copyErr != nil { _ = os.Remove(tmp); return copyErr }
-	if closeErr != nil { _ = os.Remove(tmp); return closeErr }
-	if err := os.Chmod(tmp, 0600); err != nil { _ = os.Remove(tmp); return err }
-	if err := os.Rename(tmp, destination); err != nil { _ = os.Remove(tmp); return err }
+	if copyErr != nil { return copyErr }
+	if closeErr != nil { return closeErr }
+	if err := os.Rename(tmp, destination); err != nil { return err }
 	return nil
 }
 
