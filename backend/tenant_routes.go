@@ -11,6 +11,22 @@ import (
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
 )
 
+func (s *service) limitTenantRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := identityUserID(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if s.tenantLimiter != nil && !s.tenantLimiter.allow("tenant:"+userID) {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, http.StatusTooManyRequests, "rate_limit_exceeded")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *service) tenantManagerReady(w http.ResponseWriter) bool {
 	if s.tenantAccounts == nil {
 		writeError(w, http.StatusServiceUnavailable, "tenant_account_service_unavailable")
