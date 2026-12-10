@@ -34,7 +34,18 @@ func TestIdentityLogoutRequiresUserBearerToken(t *testing.T) {
 	s := &service{apiToken:"bridge-secret"}
 	recorder := httptest.NewRecorder()
 	s.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/app/logout", nil))
-	if recorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("without configured identity store got %d, want 503", recorder.Code)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("without Worker credential got %d, want 401", recorder.Code)
+	}
+}
+
+func TestIdentityRoutesRequireWorkerCredential(t *testing.T) {
+	s := &service{apiToken:"worker-secret", limiter:newRateLimiter(5, time.Minute)}
+	for _, path := range []string{"/v1/app/register", "/v1/app/login", "/v1/app/logout"} {
+		recorder := httptest.NewRecorder()
+		s.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, path, nil))
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("%s without Worker credential returned %d, want 401", path, recorder.Code)
+		}
 	}
 }
