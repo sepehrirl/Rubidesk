@@ -8,10 +8,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
+	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/storage"
 )
 
 var (
@@ -148,11 +150,54 @@ func (m *tenantAccountManager) hasSavedSession(userID string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
+// validateSavedSession checks the encrypted SQLite database before the
+// network-dependent ParsRubika Start flow. A corrupt file, wrong derived key,
+// or incomplete record must never fall through into a fresh sign-in attempt.
+func (m *tenantAccountManager) validateSavedSession(userID string) error {
+	path, err := m.sessionFile(userID)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("saved session is not a regular non-empty file")
+	}
+	basePath := strings.TrimSuffix(path, storage.SQLiteSuffix)
+	store, err := storage.NewSQLiteStoreWithPassphrase(basePath, m.sessionPassphrase(userID))
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	record, err := store.Load()
+	if err != nil {
+		return err
+	}
+	if record == nil || record.Auth == "" || record.PrivateKey == "" || record.GUID == "" {
+		return errors.New("saved session record is incomplete")
+	}
+	return nil
+}
+
 // Restore never starts a fresh phone sign-in: only an existing session
 // database can trigger this path.
 func (m *tenantAccountManager) Restore(userID string) (authSnapshot, error) {
 	if !m.hasSavedSession(userID) {
 		return authSnapshot{Status: "signed_out"}, nil
+	}
+	if err := m.validateSavedSession(userID); err != nil {
+		tenant, tenantErr := m.tenant(userID)
+		if tenantErr != nil {
+			return authSnapshot{}, tenantErr
+		}
+		tenant.mu.Lock()
+		tenant.challenge = nil
+		tenant.auth = authSnapshot{Status: "failed", Error: "saved_session_invalid"}
+		snapshot := tenant.auth
+		tenant.mu.Unlock()
+		return snapshot, nil
 	}
 	snapshot, err := m.start(userID, "", true)
 	if errors.Is(err, errTenantAuthInProgress) {
