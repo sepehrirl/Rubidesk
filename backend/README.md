@@ -56,8 +56,13 @@ commit them.
 
 Each authenticated RubiDesk user has independent account state, verification
 challenge, cancellation lifecycle, encrypted SQLite session path, and
-user-derived session passphrase. The manager caps its in-memory tenant
-registry at 10,000 users to bound memory use. Verification challenges expire
+user-derived session passphrase. The bridge explicitly registers ParsRubika's
+optional pure-Go SQLite driver. On the first account-status request after a
+process restart, it detects that user's existing non-empty session file and
+asks ParsRubika to load and validate the saved auth record; it does not start a
+new phone sign-in during restore. Explicit app logout removes only that user's
+session file, while graceful process shutdown preserves it. The manager caps
+its in-memory tenant registry at 10,000 users. Verification challenges expire
 after five minutes.
 
 ## Cloudflare deployment note
