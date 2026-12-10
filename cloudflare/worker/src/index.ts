@@ -24,22 +24,23 @@ export default {
       return Response.json({ error: "upstream_must_use_https" }, { status: 503 });
     }
     const isAppIdentityRoute = url.pathname.startsWith("/v1/app/");
+    const isTenantAccountRoute = /^\\/v1\\/(auth\\/(start|status|verify)|chats(\\/[^/]+\\/messages)?|messages)$/.test(url.pathname);
     const headers = new Headers({ accept: "application/json" });
-    if (isAppIdentityRoute) {
+    if (isAppIdentityRoute || isTenantAccountRoute) {
       if (!env.RUBIDESK_API_TOKEN) {
         return Response.json({ error: "bridge_not_configured" }, { status: 503 });
       }
-      // Worker credential and user session token use separate headers.
+      // The Worker secret proves the request came through this gateway.
       headers.set("x-rubidesk-worker-token", env.RUBIDESK_API_TOKEN);
+      // Account routes additionally require the caller's independent app-user token.
       const userAuthorization = request.headers.get("authorization");
-      if ((url.pathname === "/v1/app/logout" || url.pathname === "/v1/app/session") && userAuthorization) {
+      if (userAuthorization && (
+        url.pathname === "/v1/app/logout" ||
+        url.pathname === "/v1/app/session" ||
+        isTenantAccountRoute
+      )) {
         headers.set("authorization", userAuthorization);
       }
-    } else {
-      if (!env.RUBIDESK_API_TOKEN) {
-        return Response.json({ error: "bridge_not_configured" }, { status: 503 });
-      }
-      headers.set("authorization", "Bearer " + env.RUBIDESK_API_TOKEN);
     }
     const clientIP = request.headers.get("cf-connecting-ip");
     if (clientIP) headers.set("cf-connecting-ip", clientIP);
