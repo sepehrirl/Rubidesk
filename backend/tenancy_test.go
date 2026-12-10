@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/storage"
 )
 
 func TestUserStorageDirIsStableAndIsolated(t *testing.T) {
@@ -147,4 +149,90 @@ func TestTenantLogoutRemovesOnlyOwnSessionFile(t *testing.T) {
 	manager.Stop("usr-alice")
 	if manager.hasSavedSession("usr-alice") { t.Fatal("Alice's session survived logout") }
 	if !manager.hasSavedSession("usr-bob") { t.Fatal("Alice's logout removed Bob's session") }
+}
+
+
+// TestTenantSQLiteSessionSurvivesManagerRestart verifies the actual encrypted
+// SQLite store, not just the existence of a placeholder file. A fresh manager
+// derives the same per-user key and can reopen the same persisted session.
+func TestTenantSQLiteSessionSurvivesManagerRestart(t *testing.T) {
+	root := t.TempDir()
+	const rootSecret = "high-entropy-test-root-secret"
+	const userID = "usr-alice"
+	managerBeforeRestart := newTenantAccountManager(root, rootSecret)
+
+	sessionPath, err := managerBeforeRestart.sessionFile(userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(sessionPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := storage.NewSQLiteStoreWithPassphrase(
+		strings.TrimSuffix(sessionPath, storage.SQLiteSuffix),
+		managerBeforeRestart.sessionPassphrase(userID),
+	)
+	if err != nil {
+		t.Fatalf("open encrypted SQLite session: %v", err)
+	}
+	want := storage.Record{
+		Phone: "09120000000",
+		Auth: "test-auth-secret-that-must-not-be-plaintext",
+		GUID: "test-user-guid",
+		UserAgent: "RubiDesk test",
+		PrivateKey: "test-private-key-material",
+	}
+	if err := store.Save(want); err != nil {
+		t.Fatalf("save encrypted session: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close session store: %v", err)
+	}
+
+	onDisk, err := os.ReadFile(sessionPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(onDisk), want.Auth) || strings.Contains(string(onDisk), want.PrivateKey) {
+		t.Fatal("SQLite file contains session secrets in plaintext")
+	}
+
+	// Simulate a process restart: the new manager has no in-memory tenant state.
+	managerAfterRestart := newTenantAccountManager(root, rootSecret)
+	if !managerAfterRestart.hasSavedSession(userID) {
+		t.Fatal("new manager did not detect persisted session")
+	}
+	reopened, err := storage.NewSQLiteStoreWithPassphrase(
+		strings.TrimSuffix(sessionPath, storage.SQLiteSuffix),
+		managerAfterRestart.sessionPassphrase(userID),
+	)
+	if err != nil {
+		t.Fatalf("reopen encrypted SQLite session after restart: %v", err)
+	}
+	defer reopened.Close()
+
+	got, err := reopened.Load()
+	if err != nil {
+		t.Fatalf("load session after restart: %v", err)
+	}
+	if got == nil {
+		t.Fatal("expected persisted session record after restart")
+	}
+	if *got != want {
+		t.Fatalf("restored session record mismatch: got %+v, want %+v", *got, want)
+	}
+
+	// A different tenant key must not decrypt Alice's persisted session.
+	wrongKeyStore, err := storage.NewSQLiteStoreWithPassphrase(
+		strings.TrimSuffix(sessionPath, storage.SQLiteSuffix),
+		managerAfterRestart.sessionPassphrase("usr-bob"),
+	)
+	if err != nil {
+		t.Fatalf("open session with other tenant key: %v", err)
+	}
+	defer wrongKeyStore.Close()
+	if _, err := wrongKeyStore.Load(); err == nil {
+		t.Fatal("different tenant's derived key unexpectedly decrypted Alice's session")
+	}
 }
