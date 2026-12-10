@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path/filepath"
+	"os"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,4 +30,32 @@ func userStorageDir(dataDir, userID string) (string, error) {
 	sum := sha256.Sum256([]byte(userID))
 	opaqueID := hex.EncodeToString(sum[:])
 	return filepath.Join(dataDir, "users", opaqueID), nil
+}
+
+
+// ensurePrivateTenantDir creates tenant storage beneath the trusted data root
+// and enforces owner-only permissions on both the tenant namespace and leaf.
+// Existing symlinks are rejected rather than followed.
+func ensurePrivateTenantDir(dataDir, userID string) (string, error) {
+	dir, err := userStorageDir(dataDir, userID)
+	if err != nil {
+		return "", err
+	}
+	usersDir := filepath.Dir(dir)
+	for _, candidate := range []string{usersDir, dir} {
+		if err := os.MkdirAll(candidate, 0700); err != nil {
+			return "", err
+		}
+		info, err := os.Lstat(candidate)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return "", errors.New("tenant storage path is not a real directory")
+		}
+		if err := os.Chmod(candidate, 0700); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
 }
