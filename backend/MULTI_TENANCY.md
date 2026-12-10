@@ -67,11 +67,7 @@ The backend now contains password-verifier and access-token primitives:
 - PostgreSQL migration `migrations/0001_identity.sql` for app users and
   revocable, expiring sessions.
 
-These are primitives and a schema only. Registration/login endpoints,
-database repository operations, token middleware, rate limiting, and session
-revocation are not wired into the HTTP service yet. Do not treat the bridge as
-having app-user authentication until those pieces and their integration tests
-are complete.
+The repository now also includes a PostgreSQL-backed identity store for atomic registration, login-session creation, token validation, and session revocation, plus a bounded PostgreSQL connection helper. SQL behavior is covered with mocked database tests. The store and database connection are **not yet wired into the HTTP service**: there are no registration/login/logout endpoints, no app-token middleware, and no migration runner. Do not treat the bridge as having app-user authentication until those pieces and their integration tests are complete.
 
 ## Delivery sequence
 
