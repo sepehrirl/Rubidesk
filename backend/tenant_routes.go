@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"errors"
-	"net/http"\n\n "github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
+	"net/http"
 	"strings"
-	"time"\n "unicode/utf8"
+	"time"
+	"unicode/utf8"
+
+	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
 )
 
 func (s *service) tenantManagerReady(w http.ResponseWriter) bool {
