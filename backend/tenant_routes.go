@@ -29,6 +29,8 @@ func (s *service) tenantStartAuth(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errTenantAuthInProgress), errors.Is(err, errTenantAlreadyConnected):
 		writeError(w, http.StatusConflict, "authentication_in_progress")
+	case errors.Is(err, errTenantCapacityReached):
+		writeError(w, http.StatusServiceUnavailable, "tenant_capacity_reached")
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "invalid_phone")
 	default:
@@ -41,6 +43,7 @@ func (s *service) tenantAuthStatus(w http.ResponseWriter, r *http.Request) {
 	userID, ok := identityUserID(r.Context())
 	if !ok { writeError(w, http.StatusUnauthorized, "unauthorized"); return }
 	snapshot, err := s.tenantAccounts.Status(userID)
+	if errors.Is(err, errTenantCapacityReached) { writeError(w, http.StatusServiceUnavailable, "tenant_capacity_reached"); return }
 	if err != nil { writeError(w, http.StatusInternalServerError, "tenant_state_unavailable"); return }
 	writeJSON(w, http.StatusOK, snapshot)
 }
