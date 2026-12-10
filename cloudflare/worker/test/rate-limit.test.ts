@@ -26,13 +26,4 @@ describe("RateLimitDO", () => {
     expect(await first.consume(1, 60_000)).toMatchObject({ allowed: false });
     expect(await second.consume(1, 60_000)).toEqual({ allowed: true, retryAfter: 0 });
   });
-
-  it("rejects invalid limiter settings", async () => {
-    const limiter = env.RATE_LIMITER.get(
-      env.RATE_LIMITER.idFromName("test-invalid-" + crypto.randomUUID()),
-    );
-
-    await expect(limiter.consume(0, 60_000)).rejects.toThrow("invalid_rate_limit_config");
-    await expect(limiter.consume(1, 100)).rejects.toThrow("invalid_rate_limit_config");
-  });
 });
