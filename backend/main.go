@@ -134,12 +134,13 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"service": "rubidesk-parsrubika", "status": "ok"})
 	})
-	mux.Handle("POST /v1/auth/start", s.protect(http.HandlerFunc(s.startAuth)))
-	mux.Handle("GET /v1/auth/status", s.protect(http.HandlerFunc(s.authStatus)))
-	mux.Handle("POST /v1/auth/verify", s.protect(http.HandlerFunc(s.verifyAuth)))
-	mux.Handle("GET /v1/chats", s.protect(http.HandlerFunc(s.getChats)))
-	mux.Handle("GET /v1/chats/{guid}/messages", s.protect(http.HandlerFunc(s.getMessages)))
-	mux.Handle("POST /v1/messages", s.protect(http.HandlerFunc(s.sendMessage)))
+	disabled := s.protect(http.HandlerFunc(s.tenantIsolationUnavailable))
+	mux.Handle("POST /v1/auth/start", disabled)
+	mux.Handle("GET /v1/auth/status", disabled)
+	mux.Handle("POST /v1/auth/verify", disabled)
+	mux.Handle("GET /v1/chats", disabled)
+	mux.Handle("GET /v1/chats/{guid}/messages", disabled)
+	mux.Handle("POST /v1/messages", disabled)
 	return mux
 }
 
@@ -158,6 +159,14 @@ func (s *service) protect(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// tenantIsolationUnavailable deliberately blocks all Rubika account routes
+// until account lifecycle, challenge state, and encrypted sessions are scoped
+// to the authenticated app user. The shared bridge credential alone must never
+// grant access to a shared global Rubika account.
+func (s *service) tenantIsolationUnavailable(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusServiceUnavailable, "multi_user_isolation_not_ready")
 }
 
 func (s *service) startAuth(w http.ResponseWriter, r *http.Request) {
