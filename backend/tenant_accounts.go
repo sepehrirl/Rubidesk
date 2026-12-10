@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,11 +146,58 @@ func (m *tenantAccountManager) sessionFile(userID string) (string, error) {
 
 func (m *tenantAccountManager) hasSavedSession(userID string) bool {
 	path, err := m.sessionFile(userID)
-	if err != nil {
-		return false
+	if err != nil { return false }
+	for _, candidate := range []string{path, path + ".backup"} {
+		info, err := os.Lstat(candidate)
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 { return true }
 	}
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+	return false
+}
+
+// copySessionFile atomically installs a private copy without exposing a
+// partially written backup or following a symlink at the source.
+func copySessionFile(source, destination string) error {
+	info, err := os.Lstat(source)
+	if err != nil { return err }
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("session source is not a regular non-empty file")
+	}
+	in, err := os.Open(source)
+	if err != nil { return err }
+	defer in.Close()
+	tmp := destination + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil { return err }
+	_, copyErr := io.Copy(out, in)
+	if copyErr == nil { copyErr = out.Sync() }
+	closeErr := out.Close()
+	if copyErr != nil { _ = os.Remove(tmp); return copyErr }
+	if closeErr != nil { _ = os.Remove(tmp); return closeErr }
+	if err := os.Chmod(tmp, 0600); err != nil { _ = os.Remove(tmp); return err }
+	if err := os.Rename(tmp, destination); err != nil { _ = os.Remove(tmp); return err }
+	return nil
+}
+
+func (m *tenantAccountManager) backupSession(userID string) error {
+	path, err := m.sessionFile(userID)
+	if err != nil { return err }
+	dir, err := ensurePrivateTenantDir(m.dataDir, userID)
+	if err != nil { return err }
+	return copySessionFile(path, filepath.Join(dir, "rubidesk-session.session.backup"))
+}
+
+func (m *tenantAccountManager) recoverSessionBackup(userID string) error {
+	path, err := m.sessionFile(userID)
+	if err != nil { return err }
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		return nil
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	dir, err := ensurePrivateTenantDir(m.dataDir, userID)
+	if err != nil { return err }
+	backup := filepath.Join(dir, "rubidesk-session.session.backup")
+	return copySessionFile(backup, path)
 }
 
 // validateSavedSession checks the encrypted SQLite database before the
@@ -190,7 +238,25 @@ func (m *tenantAccountManager) Restore(userID string) (authSnapshot, error) {
 	if !m.hasSavedSession(userID) {
 		return authSnapshot{Status: "signed_out"}, nil
 	}
+	// If the primary is absent, recover an atomic encrypted backup first.
+	if err := m.recoverSessionBackup(userID); err != nil && !os.IsNotExist(err) {
+		return authSnapshot{Status:"failed", Error:"saved_session_recovery_failed"}, nil
+	}
 	if err := m.validateSavedSession(userID); err != nil {
+		// A present but invalid primary may be replaced only by a separately
+		// validated backup; never fall through to a fresh phone sign-in.
+		path, pathErr := m.sessionFile(userID)
+		if pathErr == nil {
+			dir, dirErr := ensurePrivateTenantDir(m.dataDir, userID)
+			if dirErr == nil {
+				backup := filepath.Join(dir, "rubidesk-session.session.backup")
+				if backupErr := copySessionFile(backup, path); backupErr == nil {
+					if retryErr := m.validateSavedSession(userID); retryErr == nil {
+						goto sessionValidated
+					}
+				}
+			}
+		}
 		tenant, tenantErr := m.tenant(userID)
 		if tenantErr != nil {
 			return authSnapshot{}, tenantErr
@@ -202,6 +268,7 @@ func (m *tenantAccountManager) Restore(userID string) (authSnapshot, error) {
 		tenant.mu.Unlock()
 		return snapshot, nil
 	}
+sessionValidated:
 	snapshot, err := m.start(userID, "", true)
 	if errors.Is(err, errTenantAuthInProgress) {
 		tenant, tenantErr := m.tenant(userID)
@@ -374,10 +441,10 @@ func (m *tenantAccountManager) Stop(userID string) {
 
 func (m *tenantAccountManager) StopAll() {
 	m.mu.Lock()
-	tenants := make([]*tenantAccount, 0, len(m.users))
-	for _, tenant := range m.users { tenants = append(tenants, tenant) }
+	tenants := make(map[string]*tenantAccount, len(m.users))
+	for userID, tenant := range m.users { tenants[userID] = tenant }
 	m.mu.Unlock()
-	for _, tenant := range tenants {
+	for userID, tenant := range tenants {
 		tenant.mu.Lock()
 		cancel, acc := tenant.cancel, tenant.account
 		tenant.cancel, tenant.account, tenant.challenge = nil, nil, nil
@@ -385,6 +452,9 @@ func (m *tenantAccountManager) StopAll() {
 		tenant.mu.Unlock()
 		if cancel != nil { cancel() }
 		if acc != nil { _ = acc.Close() }
+		// Graceful shutdown is the safe point to snapshot a closed session DB.
+		// Explicit logout uses Stop and deliberately never creates a backup.
+		if m.hasSavedSession(userID) { _ = m.backupSession(userID) }
 	}
 }
 
