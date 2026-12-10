@@ -25,18 +25,18 @@ class RubideskApi(
     suspend fun logout(token: String) =
         request("POST", "/v1/app/logout", bearerToken = token)
 
-    suspend fun startLogin(phone: String) = request("POST", "/v1/auth/start", JSONObject().put("phone", phone))
-    suspend fun authStatus() = request("GET", "/v1/auth/status")
-    suspend fun submitVerification(attemptId: String, challengeId: String, code: String) =
+    suspend fun startLogin(phone: String, appToken: String) = request("POST", "/v1/auth/start", JSONObject().put("phone", phone), bearerToken = appToken)
+    suspend fun authStatus(appToken: String) = request("GET", "/v1/auth/status", bearerToken = appToken)
+    suspend fun submitVerification(attemptId: String, challengeId: String, code: String, appToken: String) =
         request("POST", "/v1/auth/verify", JSONObject()
-            .put("attempt_id", attemptId).put("challenge_id", challengeId).put("code", code))
-    suspend fun chats() = request("GET", "/v1/chats")
-    suspend fun messages(chatGuid: String): JSONObject {
+            .put("attempt_id", attemptId).put("challenge_id", challengeId).put("code", code), bearerToken = appToken)
+    suspend fun chats(appToken: String) = request("GET", "/v1/chats", bearerToken = appToken)
+    suspend fun messages(chatGuid: String, appToken: String): JSONObject {
         require(chatGuid.isNotBlank() && !chatGuid.contains('/')) { "Invalid chat identifier" }
-        return request("GET", "/v1/chats/$chatGuid/messages")
+        return request("GET", "/v1/chats/$chatGuid/messages", bearerToken = appToken)
     }
-    suspend fun sendMessage(chatGuid: String, text: String) =
-        request("POST", "/v1/messages", JSONObject().put("object_guid", chatGuid).put("text", text))
+    suspend fun sendMessage(chatGuid: String, text: String, appToken: String) =
+        request("POST", "/v1/messages", JSONObject().put("object_guid", chatGuid).put("text", text), bearerToken = appToken)
 
     private suspend fun request(method: String, path: String, body: JSONObject? = null, bearerToken: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
