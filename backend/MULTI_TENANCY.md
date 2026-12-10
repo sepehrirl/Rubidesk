@@ -86,6 +86,23 @@ The repository now also includes a PostgreSQL-backed identity store for atomic r
 6. **Persistence and operations** — durable session storage, backup/restore,
    cleanup, rate limits, observability without secrets, and deployment tests.
 
+## Session restoration foundation
+
+ParsRubika's `Account.Start` loads a saved record from its configured store
+before deciding whether a new phone sign-in is needed. The bridge now includes
+the library's optional pure-Go SQLite driver, and the tenant manager lazily
+attempts restore when an authenticated user checks account status after a
+process restart. Restore is attempted only when that user's expected regular,
+non-empty `.session` file exists. It passes an empty phone number so a missing
+or invalid saved credential cannot silently start a new sign-in flow.
+Explicit logout deletes only that user's session file; graceful shutdown keeps
+session files intact.
+
+This is a restore foundation, not a production persistence guarantee: the
+volume must actually be durable, the passphrase must remain stable, and a
+restart test against a real persisted session and deployed bridge is still
+required.
+
 ## Current status — tenant API wired; not production-ready
 
 The per-user account manager is now connected to the public Rubika API routes.
