@@ -72,6 +72,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import ir.redlighte.rubidesk.data.local.AppTokenStore
+import ir.redlighte.rubidesk.data.remote.RubideskApi
+import ir.redlighte.rubidesk.data.remote.RubideskApiException
+import ir.redlighte.rubidesk.data.remote.isSecureApiBaseUrl
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import ir.redlighte.rubidesk.data.theme.ThemeCatalog
@@ -539,6 +545,140 @@ private fun ChatDetailScreen(
 }
 
 @Composable
+
+@Composable
+private fun AppAccountCard(apiBase: String) {
+    val context = LocalContext.current
+    val tokenStore = remember(context) { AppTokenStore(context) }
+    val validBase = isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var isRegister by rememberSaveable { mutableStateOf(false) }
+    var accessToken by remember { mutableStateOf(tokenStore.read()) }
+    var userId by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf("") }
+    var initializedBase by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(apiBase) {
+        if (validBase && initializedBase != apiBase) {
+            initializedBase = apiBase
+            val saved = tokenStore.read()
+            if (saved != null) {
+                try {
+                    val session = RubideskApi(apiBase.trim().trimEnd('/')).appSession(saved)
+                    accessToken = saved
+                    userId = session.optString("user_id")
+                    error = ""
+                } catch (_: Exception) {
+                    tokenStore.clear()
+                    accessToken = null
+                    userId = ""
+                }
+            }
+        }
+    }
+
+    fun showApiError(exception: Exception): String = when (exception) {
+        is RubideskApiException -> when (exception.statusCode) {
+            400 -> "اطلاعات واردشده معتبر نیست."
+            401 -> "نام کاربری یا رمز عبور اشتباه است."
+            409 -> "این نام کاربری قبلاً انتخاب شده است."
+            429 -> "تعداد درخواست‌ها زیاد است؛ ۱۵ دقیقه دیگر دوباره تلاش کن."
+            else -> "خطای سرویس: ${exception.errorCode}"
+        }
+        else -> exception.message ?: "ارتباط با سرویس برقرار نشد."
+    }
+
+    GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("حساب کاربری RubiDesk", fontWeight = FontWeight.SemiBold)
+            if (accessToken != null) {
+                Text("وارد شده‌ای", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                if (userId.isNotBlank()) Text("شناسه کاربر: $userId", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(
+                    onClick = {
+                        val currentToken = accessToken ?: return@Button
+                        scope.launch {
+                            busy = true
+                            error = ""
+                            try {
+                                RubideskApi(apiBase.trim().trimEnd('/')).logout(currentToken)
+                            } catch (e: Exception) {
+                                error = "نشست از سرور تأیید نشد؛ توکن محلی پاک شد. ${showApiError(e)}"
+                            } finally {
+                                tokenStore.clear()
+                                accessToken = null
+                                userId = ""
+                                password = ""
+                                busy = false
+                            }
+                        }
+                    },
+                    enabled = !busy && validBase,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("خروج از حساب") }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { isRegister = false; error = "" }, label = { Text("ورود") })
+                    AssistChip(onClick = { isRegister = true; error = "" }, label = { Text("ثبت‌نام") })
+                }
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("نام کاربری") },
+                    supportingText = { Text("۳ تا ۳۲ نویسه انگلیسی، عدد، نقطه، خط تیره یا زیرخط") }
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    label = { Text("رمز عبور") },
+                    supportingText = { Text("حداقل ۱۲ نویسه") }
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            error = ""
+                            try {
+                                val api = RubideskApi(apiBase.trim().trimEnd('/'))
+                                val result = if (isRegister) api.register(username.trim(), password) else api.login(username.trim(), password)
+                                val newToken = result.getString("access_token")
+                                tokenStore.save(newToken)
+                                accessToken = newToken
+                                userId = result.optString("user_id")
+                                password = ""
+                            } catch (e: Exception) {
+                                error = showApiError(e)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    enabled = !busy && validBase && username.isNotBlank() && password.length >= 12,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (busy) "در حال ارتباط..." else if (isRegister) "ساخت حساب" else "ورود به حساب")
+                }
+            }
+            if (busy) CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            Text(
+                "توکن نشست فقط به‌صورت رمزنگاری‌شده با Android Keystore روی دستگاه نگهداری می‌شود.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 17.sp
+            )
+        }
+    }
+}
+
 private fun ContactsScreen() {
     var apiBase by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
@@ -609,6 +749,7 @@ private fun ContactsScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader("اتصال حساب", "ورود امن به حساب روبیکا")
+        AppAccountCard(apiBase = apiBase)
         GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("آدرس درگاه RubiDesk", fontWeight = FontWeight.SemiBold)
