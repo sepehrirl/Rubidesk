@@ -1,0 +1,244 @@
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
+)
+
+var (
+	errTenantAuthInProgress = errors.New("tenant authentication already in progress")
+	errTenantAlreadyConnected = errors.New("tenant already connected")
+	errTenantAttemptMismatch = errors.New("tenant authentication attempt mismatch")
+	errTenantChallengeMismatch = errors.New("tenant verification challenge mismatch")
+)
+
+// tenantAccount owns every mutable Rubika state item for exactly one verified
+// RubiDesk user. It is never keyed by phone number or by client-supplied IDs.
+type tenantAccount struct {
+	mu sync.RWMutex
+	auth authSnapshot
+	challenge *pendingChallenge
+	account *account.Account
+	cancel context.CancelFunc
+}
+
+type tenantAccountManager struct {
+	mu sync.Mutex
+	users map[string]*tenantAccount
+	dataDir string
+	rootPassphrase string
+}
+
+func newTenantAccountManager(dataDir, rootPassphrase string) *tenantAccountManager {
+	return &tenantAccountManager{
+		users: make(map[string]*tenantAccount),
+		dataDir: dataDir,
+		rootPassphrase: rootPassphrase,
+	}
+}
+
+func (m *tenantAccountManager) tenant(userID string) (*tenantAccount, error) {
+	if userID == "" {
+		return nil, errInvalidUserIdentity
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if tenant := m.users[userID]; tenant != nil {
+		return tenant, nil
+	}
+	tenant := &tenantAccount{auth: authSnapshot{Status:"signed_out"}}
+	m.users[userID] = tenant
+	return tenant, nil
+}
+
+// sessionPassphrase derives a domain-separated key for one internal user.
+// The root secret must be high entropy and supplied only by the bridge host.
+func (m *tenantAccountManager) sessionPassphrase(userID string) string {
+	mac := hmac.New(sha256.New, []byte(m.rootPassphrase))
+	_, _ = mac.Write([]byte("rubidesk/parsrubika-session/v1\x00"))
+	_, _ = mac.Write([]byte(userID))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (m *tenantAccountManager) Start(userID, phone string) (authSnapshot, error) {
+	if !validPhone(phone) {
+		return authSnapshot{}, errors.New("invalid phone")
+	}
+	tenant, err := m.tenant(userID)
+	if err != nil { return authSnapshot{}, err }
+	tenant.mu.Lock()
+	if tenant.auth.Status == "starting" || tenant.auth.Status == "awaiting_verification" || tenant.auth.Status == "authenticating" {
+		tenant.mu.Unlock()
+		return authSnapshot{}, errTenantAuthInProgress
+	}
+	if tenant.auth.Status == "authenticated" {
+		tenant.mu.Unlock()
+		return authSnapshot{}, errTenantAlreadyConnected
+	}
+	attemptID, err := randomID()
+	if err != nil { tenant.mu.Unlock(); return authSnapshot{}, err }
+	ctx, cancel := context.WithCancel(context.Background())
+	if tenant.cancel != nil { tenant.cancel() }
+	tenant.cancel = cancel
+	tenant.challenge = nil
+	tenant.auth = authSnapshot{Status:"starting", AttemptID:attemptID}
+	snapshot := tenant.auth
+	tenant.mu.Unlock()
+
+	go m.run(ctx, userID, tenant, attemptID, phone)
+	return snapshot, nil
+}
+
+func (m *tenantAccountManager) run(ctx context.Context, userID string, tenant *tenantAccount, attemptID, phone string) {
+	dir, err := userStorageDir(m.dataDir, userID)
+	if err != nil { m.fail(tenant, attemptID, "account_storage_unavailable"); return }
+	if err := os.MkdirAll(dir, 0700); err != nil { m.fail(tenant, attemptID, "account_storage_unavailable"); return }
+	sessionPath := filepath.Join(dir, "rubidesk-session")
+	acc, err := account.New(
+		account.WithPhoneNumber(phone),
+		account.WithPlatform("Android"),
+		account.WithCodeProvider(func(providerCtx context.Context, hint string) (string, error) {
+			return m.waitForVerification(providerCtx, tenant, attemptID, hint)
+		}),
+		account.WithSQLiteSessionPassphrase(sessionPath, m.sessionPassphrase(userID)),
+	)
+	if err != nil { m.fail(tenant, attemptID, "account_initialization_failed"); return }
+	if err := acc.Start(ctx, phone); err != nil {
+		_ = acc.Close()
+		if ctx.Err() == nil { m.fail(tenant, attemptID, "rubika_sign_in_failed") }
+		return
+	}
+
+	tenant.mu.Lock()
+	if tenant.auth.AttemptID != attemptID || ctx.Err() != nil {
+		tenant.mu.Unlock()
+		_ = acc.Close()
+		return
+	}
+	tenant.account = acc
+	tenant.challenge = nil
+	tenant.auth = authSnapshot{Status:"authenticated", AttemptID:attemptID}
+	tenant.mu.Unlock()
+
+	if err := acc.Listen(ctx); err != nil && ctx.Err() == nil {
+		tenant.mu.Lock()
+		if tenant.auth.AttemptID == attemptID {
+			tenant.auth = authSnapshot{Status:"disconnected", AttemptID:attemptID, Error:"rubika_connection_interrupted"}
+			tenant.account = nil
+		}
+		tenant.mu.Unlock()
+		_ = acc.Close()
+	}
+}
+
+func (m *tenantAccountManager) waitForVerification(ctx context.Context, tenant *tenantAccount, attemptID, hint string) (string, error) {
+	challengeID, err := randomID()
+	if err != nil { return "", err }
+	pending := &pendingChallenge{id:challengeID, answer:make(chan string, 1)}
+	tenant.mu.Lock()
+	if tenant.auth.AttemptID != attemptID {
+		tenant.mu.Unlock()
+		return "", errTenantAttemptMismatch
+	}
+	tenant.challenge = pending
+	tenant.auth = authSnapshot{Status:"awaiting_verification", AttemptID:attemptID, ChallengeID:challengeID, Hint:hint}
+	tenant.mu.Unlock()
+
+	timer := time.NewTimer(5*time.Minute)
+	defer timer.Stop()
+	select {
+	case answer := <-pending.answer:
+		tenant.mu.Lock()
+		if tenant.auth.AttemptID == attemptID && tenant.auth.ChallengeID == challengeID {
+			tenant.challenge = nil
+			tenant.auth = authSnapshot{Status:"authenticating", AttemptID:attemptID}
+		}
+		tenant.mu.Unlock()
+		return answer, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-timer.C:
+		return "", errors.New("verification challenge expired")
+	}
+}
+
+func (m *tenantAccountManager) Status(userID string) (authSnapshot, error) {
+	tenant, err := m.tenant(userID)
+	if err != nil { return authSnapshot{}, err }
+	tenant.mu.RLock()
+	defer tenant.mu.RUnlock()
+	return tenant.auth, nil
+}
+
+func (m *tenantAccountManager) Verify(userID, attemptID, challengeID, code string) error {
+	tenant, err := m.tenant(userID)
+	if err != nil { return err }
+	tenant.mu.RLock()
+	defer tenant.mu.RUnlock()
+	if tenant.auth.AttemptID != attemptID || tenant.auth.ChallengeID != challengeID ||
+		tenant.challenge == nil || tenant.challenge.id != challengeID {
+		return errTenantChallengeMismatch
+	}
+	select {
+	case tenant.challenge.answer <- code:
+		return nil
+	default:
+		return errors.New("verification already submitted")
+	}
+}
+
+func (m *tenantAccountManager) Account(userID string) (*account.Account, bool) {
+	tenant, err := m.tenant(userID)
+	if err != nil { return nil, false }
+	tenant.mu.RLock()
+	defer tenant.mu.RUnlock()
+	return tenant.account, tenant.account != nil && tenant.auth.Status == "authenticated"
+}
+
+func (m *tenantAccountManager) Stop(userID string) {
+	m.mu.Lock()
+	tenant := m.users[userID]
+	m.mu.Unlock()
+	if tenant == nil { return }
+	tenant.mu.Lock()
+	cancel, acc := tenant.cancel, tenant.account
+	tenant.cancel, tenant.account, tenant.challenge = nil, nil, nil
+	tenant.auth = authSnapshot{Status:"signed_out"}
+	tenant.mu.Unlock()
+	if cancel != nil { cancel() }
+	if acc != nil { _ = acc.Close() }
+}
+
+func (m *tenantAccountManager) StopAll() {
+	m.mu.Lock()
+	tenants := make([]*tenantAccount, 0, len(m.users))
+	for _, tenant := range m.users { tenants = append(tenants, tenant) }
+	m.mu.Unlock()
+	for _, tenant := range tenants {
+		tenant.mu.Lock()
+		cancel, acc := tenant.cancel, tenant.account
+		tenant.cancel, tenant.account, tenant.challenge = nil, nil, nil
+		tenant.auth = authSnapshot{Status:"signed_out"}
+		tenant.mu.Unlock()
+		if cancel != nil { cancel() }
+		if acc != nil { _ = acc.Close() }
+	}
+}
+
+func (m *tenantAccountManager) fail(tenant *tenantAccount, attemptID, code string) {
+	tenant.mu.Lock()
+	defer tenant.mu.Unlock()
+	if tenant.auth.AttemptID == attemptID {
+		tenant.challenge = nil
+		tenant.auth = authSnapshot{Status:"failed", AttemptID:attemptID, Error:code}
+	}
+}
