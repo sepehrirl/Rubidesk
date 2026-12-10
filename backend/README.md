@@ -56,8 +56,8 @@ commit them.
 
 Each authenticated RubiDesk user has independent account state, verification
 challenge, cancellation lifecycle, encrypted SQLite session path, and
-user-derived session passphrase. The bridge explicitly registers ParsRubika's
-optional pure-Go SQLite driver. On the first account-status request after a
+user-derived session passphrase. The bridge explicitly registers the pure-Go `modernc.org/sqlite` driver,
+which satisfies ParsRubika's `database/sql` SQLite driver requirement. On the first account-status request after a
 process restart, it detects that user's existing non-empty session file and
 asks ParsRubika to load and validate the saved auth record; it does not start a
 new phone sign-in during restore. Explicit app logout removes only that user's
