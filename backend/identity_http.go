@@ -193,6 +193,9 @@ func (s *service) logoutAppUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if userID, ok := identityUserID(r.Context()); ok && s.tenantAccounts != nil {
+		s.tenantAccounts.Stop(userID)
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status":"signed_out"})
 }
 
