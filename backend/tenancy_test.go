@@ -387,3 +387,28 @@ func TestTenantSavedSessionValidationRejectsEmptyDatabase(t *testing.T) {
 		t.Fatal("empty session database was accepted")
 	}
 }
+
+
+func TestTenantRestoreMarksCorruptSessionFailedWithoutLaunching(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "root-secret")
+	launched := make(chan struct{}, 1)
+	manager.launch = func(context.Context, string, *tenantAccount, string, string) { launched <- struct{}{} }
+	path, err := manager.sessionFile("usr-corrupt-restore")
+	if err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("not a database"), 0600); err != nil { t.Fatal(err) }
+
+	snapshot, err := manager.Restore("usr-corrupt-restore")
+	if err != nil { t.Fatal(err) }
+	if snapshot.Status != "failed" || snapshot.Error != "saved_session_invalid" {
+		t.Fatalf("restore snapshot = %+v, want failed/saved_session_invalid", snapshot)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("invalid session should be preserved for diagnosis or explicit logout: %v", err)
+	}
+	select {
+	case <-launched:
+		t.Fatal("invalid saved session launched ParsRubika")
+	default:
+	}
+}
