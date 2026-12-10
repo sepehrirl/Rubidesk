@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -40,7 +41,7 @@ func TestValidObjectGUID(t *testing.T) {
 }
 
 
-func TestProtectedRoutesRequireBearerToken(t *testing.T) {
+func TestProtectedRoutesRequireBearerTokenAndKeepTenantRoutesDisabled(t *testing.T) {
 	s := &service{
 		apiToken: "test-secret-token",
 		auth:     authSnapshot{Status: "signed_out"},
@@ -54,7 +55,7 @@ func TestProtectedRoutesRequireBearerToken(t *testing.T) {
 	}{
 		{name: "missing token", wantStatus: http.StatusUnauthorized},
 		{name: "wrong token", token: "wrong-token", wantStatus: http.StatusUnauthorized},
-		{name: "valid token", token: "test-secret-token", wantStatus: http.StatusOK},
+		{name: "valid bridge token still cannot access global account", token: "test-secret-token", wantStatus: http.StatusServiceUnavailable},
 	}
 
 	for _, tt := range tests {
@@ -78,5 +79,29 @@ func TestHealthEndpointRemainsPublic(t *testing.T) {
 	s.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("health status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+}
+
+func TestAllRubikaAccountRoutesAreDisabledUntilTenantIsolationExists(t *testing.T) {
+	s := &service{apiToken: "bridge-secret"}
+	tests := []struct{ method, path string }{
+		{http.MethodPost, "/v1/auth/start"},
+		{http.MethodGet, "/v1/auth/status"},
+		{http.MethodPost, "/v1/auth/verify"},
+		{http.MethodGet, "/v1/chats"},
+		{http.MethodGet, "/v1/chats/chat-guid/messages"},
+		{http.MethodPost, "/v1/messages"},
+	}
+	for _, tt := range tests {
+		req := httptest.NewRequest(tt.method, tt.path, nil)
+		req.Header.Set("Authorization", "Bearer bridge-secret")
+		recorder := httptest.NewRecorder()
+		s.routes().ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s %s returned %d, want 503", tt.method, tt.path, recorder.Code)
+		}
+		if !strings.Contains(recorder.Body.String(), "multi_user_isolation_not_ready") {
+			t.Errorf("%s %s did not return the isolation safety code: %s", tt.method, tt.path, recorder.Body.String())
+		}
 	}
 }
