@@ -10,6 +10,7 @@ Set Worker environment values:
 
 - `RUBIDESK_BRIDGE_ORIGIN`: HTTPS origin of the deployed Go bridge, without a trailing slash.
 - `RUBIDESK_API_TOKEN`: secret matching the Go bridge environment variable. Store it as a Worker secret.
+- `RATE_LIMITER`: Durable Object namespace binding configured in `wrangler.toml`.
 
 The Go bridge requires:
 
@@ -44,12 +45,29 @@ from a client-supplied user ID. Account state, verification challenges, and
 encrypted session files are isolated per authenticated user. Logout stops
 that user's account and removes only that user's saved session.
 
-## Rate limiting and origin protection
+## Cloudflare rate limiting
 
-Registration and login are limited to 5 requests per client IP per 15 minutes.
-Authenticated tenant API requests are limited to 120 per user per minute.
-These Go limits are process-local. Multi-instance deployments need a shared
-rate limiter or Cloudflare edge rate limiting before scaling horizontally.
+The Worker uses a Durable Object named `RateLimitDO` as a shared,
+single-writer counter for each rate-limit bucket. Bucket identifiers are
+SHA-256 hashed before being used as Durable Object names; raw bearer tokens
+are not persisted as names or stored in Durable Object storage.
+
+- Registration and login: 5 requests per client IP per 15 minutes.
+- Authenticated app-session and Rubika routes: 120 requests per bearer token per minute.
+- Requests to protected user routes without a bearer token: 20 per client IP per minute.
+
+The Durable Object uses an atomic storage transaction and an alarm to clear
+expired counters. The Worker fails closed with HTTP 503 if the limiter is
+unavailable, and returns HTTP 429 with `Retry-After` when a bucket is full.
+This edge limiter is shared across Worker isolates and is suitable for
+multi-instance Go bridge deployments. The Go process-local limits remain as
+an additional defense.
+
+Deploy the Worker with Wrangler so the configured Durable Object migration
+is applied. Do not remove or rename the `RateLimitDO` class without adding
+an explicit migration plan.
+
+## Origin protection
 
 The bridge trusts `CF-Connecting-IP` only when requests reach it through
 Cloudflare. Restrict the bridge origin at the network/firewall layer to
@@ -65,5 +83,5 @@ it does not replace the persistent session volume.
 The repository contains source and configuration only. No live bridge, Worker,
 database, secrets, or end-to-end deployment has been configured or verified
 from this workspace. Do not treat the service as production-ready until origin
-restriction, durable-volume restore, multi-instance rate limiting, and
+restriction, durable-volume restore, Durable Object rate-limit behavior, and
 end-to-end account tests have passed.
