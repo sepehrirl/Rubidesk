@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Android Studio
+.idea/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Kotlin
+.kotlin/
+
+# Node
+node_modules/
+cloudflare/worker/.wrangler/
+
+# OS
+.DS_Store
+Thumbs.db

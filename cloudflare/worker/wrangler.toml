@@ -1,0 +1,12 @@
+name = "rubidesk-companion"
+main = "src/index.ts"
+compatibility_date = "2026-12-10"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitDO"]

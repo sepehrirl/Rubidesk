@@ -1,0 +1,33 @@
+name: Cloudflare Worker CI
+
+on:
+  push:
+    branches: [main, feat/android-foundation]
+    paths:
+      - "cloudflare/worker/**"
+      - ".github/workflows/worker.yml"
+  pull_request:
+    paths:
+      - "cloudflare/worker/**"
+      - ".github/workflows/worker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --package-lock=false
+      - name: Run Durable Object tests
+        run: npm test
+      - name: Build Worker bundle
+        run: npm run build
