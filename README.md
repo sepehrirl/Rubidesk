@@ -4,14 +4,14 @@
 
 RubiDesk is an Android-first alternative client concept for Rubika, focused on a custom Liquid Glass interface and extensive theme customization.
 
-> Current status: Android UI foundation and Theme Studio are being built with demo data. Real Rubika account connectivity is **not implemented** and will only be added after a supported, permitted API contract is verified.
+> Current status: Android UI, app identity, and an isolated per-user Rubika bridge API are implemented on the development branch. This is **not a production-connected release**: the bridge is not deployed, durable session recovery and origin restrictions are still pending, and end-to-end account connectivity has not been verified. Review Rubika's current terms and the third-party library's license before using a real account.
 
 ## Current stack
 
 - Kotlin
 - Jetpack Compose + Material 3
 - Android DataStore for local theme preferences
-- Cloudflare Worker source is reserved for clearly defined supporting services; no account credentials or message contents are sent to it.
+- Cloudflare Worker source is the intended public HTTPS gateway. It injects a private bridge credential and forwards the user's app session separately; it must not be bypassable through direct bridge-origin access.
 
 ## Repository layout
 
@@ -50,4 +50,4 @@ Then use `./gradlew` (or `gradlew.bat` on Windows).
 - Theme Studio with 12 built-in themes
 - Selected theme persisted locally
 
-No real Rubika account is connected in this build.
+The Android UI still includes demo conversation content. The development branch contains authenticated account API plumbing, but no deployed Rubika connection is available yet.
