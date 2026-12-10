@@ -26,8 +26,11 @@ export default {
     const isAppIdentityRoute = url.pathname.startsWith("/v1/app/");
     const headers = new Headers({ accept: "application/json" });
     if (isAppIdentityRoute) {
-      // User sessions are validated by the backend identity store. Never replace
-      // or expose the private Worker-to-bridge credential on these routes.
+      if (!env.RUBIDESK_API_TOKEN) {
+        return Response.json({ error: "bridge_not_configured" }, { status: 503 });
+      }
+      // Worker credential and user session token use separate headers.
+      headers.set("x-rubidesk-worker-token", env.RUBIDESK_API_TOKEN);
       const userAuthorization = request.headers.get("authorization");
       if (url.pathname === "/v1/app/logout" && userAuthorization) {
         headers.set("authorization", userAuthorization);
