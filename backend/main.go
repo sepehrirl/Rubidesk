@@ -23,6 +23,7 @@ import (
 
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/events"
+	_ "github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/storage/sqlitedriver"
 )
 
 type authSnapshot struct {
