@@ -24,7 +24,7 @@ export default {
       return Response.json({ error: "upstream_must_use_https" }, { status: 503 });
     }
     const isAppIdentityRoute = url.pathname.startsWith("/v1/app/");
-    const isTenantAccountRoute = /^\/v1\/(auth\/(start|status|verify)|chats(\/[^/]+\/messages)?|messages)$/.test(url.pathname);
+    const isTenantAccountRoute = /^\/v1\/(auth\/(start|status|verify|restore)|chats(\/[^/]+\/messages)?|messages)$/.test(url.pathname);
     const headers = new Headers({ accept: "application/json" });
     if (isAppIdentityRoute || isTenantAccountRoute) {
       if (!env.RUBIDESK_API_TOKEN) {
