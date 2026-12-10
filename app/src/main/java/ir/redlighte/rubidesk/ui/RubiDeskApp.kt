@@ -713,7 +713,7 @@ private fun ContactsScreen() {
                 attemptId = result.optString("attempt_id", attemptId)
                 challengeId = result.optString("challenge_id", challengeId)
                 hint = result.optString("hint", hint)
-                authErrorCode = result.optString("error", authErrorCode)
+                authErrorCode = result.optString("error")
             } catch (e: Exception) {
                 error = when (e) {
                     is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
@@ -738,7 +738,7 @@ private fun ContactsScreen() {
                     attemptId = snapshot.optString("attempt_id", attemptId)
                     challengeId = snapshot.optString("challenge_id", challengeId)
                     hint = snapshot.optString("hint", hint)
-                    authErrorCode = snapshot.optString("error", authErrorCode)
+                    authErrorCode = snapshot.optString("error")
                     if (status !in listOf("starting", "restoring", "authenticating")) return@LaunchedEffect
                 } catch (e: Exception) {
                     error = when (e) {
@@ -765,6 +765,7 @@ private fun ContactsScreen() {
             appAccessToken = token
             if (token == null) {
                 status = "signed_out"
+                authErrorCode = ""
                 attemptId = ""
                 challengeId = ""
                 code = ""
