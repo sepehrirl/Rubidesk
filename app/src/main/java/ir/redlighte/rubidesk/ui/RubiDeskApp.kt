@@ -38,6 +38,11 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -533,25 +538,122 @@ private fun ChatDetailScreen(
 
 @Composable
 private fun ContactsScreen() {
+    var apiBase by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var attemptId by rememberSaveable { mutableStateOf("") }
+    var challengeId by rememberSaveable { mutableStateOf("") }
+    var status by rememberSaveable { mutableStateOf("signed_out") }
+    var hint by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf("") }
+    var busy by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun runRequest(action: suspend () -> org.json.JSONObject) {
+        scope.launch {
+            busy = true
+            error = ""
+            try {
+                val result = action()
+                status = result.optString("status", status)
+                attemptId = result.optString("attempt_id", attemptId)
+                challengeId = result.optString("challenge_id", challengeId)
+                hint = result.optString("hint", hint)
+            } catch (e: Exception) {
+                error = when (e) {
+                    is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
+                        "خطای سرویس: ${e.errorCode} (کد ${e.statusCode})"
+                    else -> e.message ?: "ارتباط با سرویس برقرار نشد."
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val validBase = ir.redlighte.rubidesk.data.remote.isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp)
-            .padding(top = 18.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(top = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        ScreenHeader("مخاطبین", "دسترسی سریع به ارتباطات شما")
-        Spacer(Modifier.height(22.dp))
-        GlassPanel(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("اتصال روبیکا هنوز فعال نشده", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        ScreenHeader("اتصال حساب", "ورود امن به حساب روبیکا")
+        GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("آدرس درگاه RubiDesk", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = apiBase,
+                    onValueChange = { apiBase = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("https://your-worker.workers.dev") },
+                    supportingText = { Text("فقط آدرس HTTPS؛ توکن محرمانه داخل برنامه وارد نمی‌شود.") }
+                )
+                Text("شماره موبایل", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("+98912...") }
+                )
+                Button(
+                    onClick = {
+                        val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
+                        runRequest { api.startLogin(phone.trim()) }
+                    },
+                    enabled = !busy && validBase && phone.isNotBlank() && status !in listOf("starting", "awaiting_verification", "authenticating", "authenticated"),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("درخواست کد تأیید") }
+
+                if (status in listOf("starting", "awaiting_verification", "authenticating", "authenticated", "failed", "disconnected")) {
+                    Text("وضعیت: " + when (status) {
+                        "starting" -> "در حال شروع ورود"
+                        "awaiting_verification" -> "منتظر کد تأیید"
+                        "authenticating" -> "در حال تأیید حساب"
+                        "authenticated" -> "حساب متصل شد"
+                        "disconnected" -> "اتصال قطع شد"
+                        "failed" -> "ورود ناموفق"
+                        else -> status
+                    }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                }
+                if (status == "awaiting_verification") {
+                    if (hint.isNotBlank()) Text("راهنما: $hint", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("کد تأیید روبیکا") }
+                    )
+                    Button(
+                        onClick = {
+                            val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
+                            runRequest { api.submitVerification(attemptId, challengeId, code.trim()) }
+                        },
+                        enabled = !busy && code.isNotBlank() && attemptId.isNotBlank() && challengeId.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ارسال کد") }
+                }
+                Button(
+                    onClick = {
+                        val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
+                        runRequest { api.authStatus() }
+                    },
+                    enabled = !busy && validBase,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("به‌روزرسانی وضعیت") }
+                if (busy) CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
+        }
+        GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("نکته امنیتی", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "این نسخه فعلاً با داده‌های نمایشی کار می‌کند. پس از تأیید رابط مجاز روبیکا، مخاطبین واقعی از همان حساب بارگذاری می‌شوند.",
+                    "کد تأیید را فقط در همین صفحه وارد کن؛ آن را برای هیچ‌کس ارسال نکن. درگاه فعلی هنوز به سرور زنده متصل نیست و تا زمان راه‌اندازی امن بک‌اند، ورود واقعی انجام نمی‌شود.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 21.sp
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp
                 )
             }
         }
