@@ -22,7 +22,7 @@ The Go bridge also needs:
 - `POST /v1/app/login` — same JSON shape; returns a new bearer access token.
 - `POST /v1/app/logout` — requires the user's `Authorization: Bearer ...` token and revokes that session.
 
-Identity routes are forwarded without injecting the private bridge token. Only the logout request's user bearer token is forwarded. Registration and login are rate-limited in each Go bridge process (5 requests per client IP per 15 minutes). Deployments with multiple bridge instances must add a shared/edge rate limiter.
+Identity routes require the private Worker credential in a dedicated header; the user bearer token is forwarded separately only for logout. Direct requests to the bridge origin are rejected, so restrict origin access to Cloudflare. Registration and login are rate-limited in each Go bridge process (5 requests per client IP per 15 minutes). Deployments with multiple bridge instances must add a shared/edge rate limiter.
 
 The bridge currently uses one process-local Rubika account for legacy chat routes. App identity is not yet a safe tenant boundary for Rubika chats; do not expose those routes as user-authenticated until per-user account/session isolation is implemented and tested.
 
