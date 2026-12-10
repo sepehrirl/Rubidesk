@@ -46,6 +46,8 @@ type service struct {
 	auth            authSnapshot
 	challenge       *pendingChallenge
 	cancel          context.CancelFunc
+	identity        *identityStore
+	limiter         *rateLimiter
 }
 
 type startRequest struct {
@@ -70,6 +72,17 @@ func main() {
 		log.Fatal("RUBIDESK_API_TOKEN and SESSION_PASSPHRASE must be configured")
 	}
 
+	var identityDB *sql.DB
+	var identity *identityStore
+	if databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); databaseURL != "" {
+		db, err := openIdentityDB(context.Background(), databaseURL)
+		if err != nil { log.Fatalf("identity database: %v", err) }
+		migration, err := os.ReadFile(filepath.Join("migrations", "0001_identity.sql"))
+		if err != nil { log.Fatalf("read identity migration: %v", err) }
+		if _, err := db.Exec(string(migration)); err != nil { log.Fatalf("apply identity migration: %v", err) }
+		identityDB, identity = db, newIdentityStore(db)
+	}
+
 	dataDir := os.Getenv("DATA_DIR")
 	if dataDir == "" {
 		dataDir = "/data"
@@ -80,6 +93,8 @@ func main() {
 
 	s := &service{
 		apiToken:        apiToken,
+		identity:        identity,
+		limiter:         newRateLimiter(5, 15*time.Minute),
 		sessionPassword: sessionPassword,
 		dataDir:         dataDir,
 		auth:            authSnapshot{Status: "signed_out"},
@@ -96,6 +111,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if identityDB != nil { defer identityDB.Close() }
 
 	go func() {
 		<-ctx.Done()
@@ -113,6 +129,7 @@ func main() {
 
 func (s *service) routes() http.Handler {
 	mux := http.NewServeMux()
+	s.identityRoutes(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"service": "rubidesk-parsrubika", "status": "ok"})
 	})
