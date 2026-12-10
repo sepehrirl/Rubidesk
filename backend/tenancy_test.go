@@ -43,3 +43,37 @@ func TestUserStorageDirRejectsInvalidIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestTenantAccountManagerKeepsUserStateSeparate(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "high-entropy-test-root-secret")
+	alice, err := manager.tenant("usr-alice")
+	if err != nil { t.Fatal(err) }
+	bob, err := manager.tenant("usr-bob")
+	if err != nil { t.Fatal(err) }
+	if alice == bob { t.Fatal("different users must have distinct tenant state") }
+
+	alice.mu.Lock()
+	alice.auth = authSnapshot{Status:"awaiting_verification", AttemptID:"attempt-a", ChallengeID:"challenge-a"}
+	alice.challenge = &pendingChallenge{id:"challenge-a", answer:make(chan string, 1)}
+	alice.mu.Unlock()
+
+	if _, err := manager.Status("usr-bob"); err != nil { t.Fatal(err) }
+	bobStatus, _ := manager.Status("usr-bob")
+	if bobStatus.Status != "signed_out" { t.Fatalf("bob status = %q, want signed_out", bobStatus.Status) }
+	if err := manager.Verify("usr-bob", "attempt-a", "challenge-a", "12345"); err == nil {
+		t.Fatal("bob must not submit verification for alice's challenge")
+	}
+	if err := manager.Verify("usr-alice", "attempt-a", "challenge-a", "12345"); err != nil {
+		t.Fatalf("alice should be able to submit her challenge: %v", err)
+	}
+	if got := <-alice.challenge.answer; got != "12345" { t.Fatalf("alice challenge answer = %q", got) }
+}
+
+func TestTenantSessionPassphrasesAreUserSpecificAndStable(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "high-entropy-test-root-secret")
+	aliceFirst := manager.sessionPassphrase("usr-alice")
+	aliceAgain := manager.sessionPassphrase("usr-alice")
+	bob := manager.sessionPassphrase("usr-bob")
+	if aliceFirst == "" || aliceFirst != aliceAgain { t.Fatal("same user must receive stable non-empty session key") }
+	if aliceFirst == bob { t.Fatal("different users must receive different session keys") }
+}
