@@ -4,7 +4,7 @@ export interface Env {
 }
 
 const allowedMethods = new Set(["GET", "POST"]);
-const allowedPath = /^\/v1\/(app\/(register|login|logout)|auth\/(start|status|verify)|chats(\/[^/]+\/messages)?|messages)$/;
+const allowedPath = /^\/v1\/(app\/(register|login|session|logout)|auth\/(start|status|verify)|chats(\/[^/]+\/messages)?|messages)$/;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
