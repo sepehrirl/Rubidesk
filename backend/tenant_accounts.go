@@ -38,6 +38,9 @@ type tenantAccountManager struct {
 	dataDir string
 	rootPassphrase string
 	maxUsers int
+	// launch is an internal seam for deterministic lifecycle tests. Production
+	// managers leave it nil and execute the real ParsRubika account runner.
+	launch func(context.Context, string, *tenantAccount, string, string)
 }
 
 func newTenantAccountManager(dataDir, rootPassphrase string) *tenantAccountManager {
@@ -118,7 +121,11 @@ func (m *tenantAccountManager) start(userID, phone string, restoring bool) (auth
 	snapshot := tenant.auth
 	tenant.mu.Unlock()
 
-	go m.run(ctx, userID, tenant, attemptID, phone)
+	launch := m.launch
+	if launch == nil {
+		launch = m.run
+	}
+	go launch(ctx, userID, tenant, attemptID, phone)
 	return snapshot, nil
 }
 
