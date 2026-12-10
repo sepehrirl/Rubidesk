@@ -508,4 +508,9 @@ func TestEnsurePrivateTenantDirRejectsSymlinkedUsersDirectory(t *testing.T) {
 	if _, err := ensurePrivateTenantDir(root, "usr-symlink"); err == nil {
 		t.Fatal("symlinked users directory was accepted")
 	}
+	outsideLeaf, err := userStorageDir(outside, "usr-symlink")
+	if err != nil { t.Fatal(err) }
+	if _, err := os.Lstat(outsideLeaf); !os.IsNotExist(err) {
+		t.Fatalf("refusing symlink must happen before creating an external tenant directory; lstat err=%v", err)
+	}
 }
