@@ -27,12 +27,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
@@ -91,6 +93,7 @@ fun RubiDeskApp(
     onThemeSelected: (String) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var selectedChat by rememberSaveable { mutableStateOf<String?>(null) }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Scaffold(
@@ -143,7 +146,14 @@ fun RubiDeskApp(
             ) {
                 AmbientGlow()
                 when (selectedTab) {
-                    0 -> ChatsScreen()
+                    0 -> if (selectedChat == null) {
+                        ChatsScreen(onChatClick = { selectedChat = it })
+                    } else {
+                        ChatDetailScreen(
+                            chat = demoChats.first { it.name == selectedChat },
+                            onBack = { selectedChat = null }
+                        )
+                    }
                     1 -> ContactsScreen()
                     else -> ThemeStudioScreen(
                         selectedThemeId = themeId,
@@ -214,7 +224,7 @@ private fun ScreenHeader(
 }
 
 @Composable
-private fun ChatsScreen() {
+private fun ChatsScreen(onChatClick: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("همه") }
     val filters = listOf("همه", "خوانده‌نشده", "شخصی", "گروه‌ها")
@@ -322,7 +332,7 @@ private fun ChatsScreen() {
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             items(visibleChats, key = { it.name }) { chat ->
-                ChatRow(chat)
+                ChatRow(chat, onClick = { onChatClick(chat.name) })
             }
             if (visibleChats.isEmpty()) {
                 item {
@@ -338,12 +348,12 @@ private fun ChatsScreen() {
 }
 
 @Composable
-private fun ChatRow(chat: DemoChat) {
+private fun ChatRow(chat: DemoChat, onClick: () -> Unit) {
     GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { }
+                .clickable(onClick = onClick)
                 .padding(horizontal = 13.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -393,6 +403,127 @@ private fun ChatRow(chat: DemoChat) {
                     }
                 } else {
                     Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatDetailScreen(
+    chat: DemoChat,
+    onBack: () -> Unit
+) {
+    var draft by rememberSaveable(chat.name) { mutableStateOf("") }
+    var messages by remember(chat.name) {
+        mutableStateOf(
+            listOf(
+                ir.redlighte.rubidesk.data.chat.ChatMessage("1", chat.message, false, chat.time),
+                ir.redlighte.rubidesk.data.chat.ChatMessage("2", "این محیط فعلاً نمایشی است؛ پیام‌ها فقط روی همین صفحه ساخته می‌شوند.", false, "۱۲:۴۰")
+            )
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp)
+    ) {
+        GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت")
+                }
+                Box(
+                    modifier = Modifier.size(42.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(chat.initials, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(chat.name, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (chat.online) "آنلاین" else "گفتگوی آزمایشی",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "گفتگوی آزمایشی · پیام‌ها به روبیکا ارسال نمی‌شوند",
+            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp
+        )
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(messages, key = { it.id }) { message ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (message.isOutgoing) Arrangement.Start else Arrangement.End
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(
+                            topStart = 18.dp, topEnd = 18.dp,
+                            bottomStart = if (message.isOutgoing) 5.dp else 18.dp,
+                            bottomEnd = if (message.isOutgoing) 18.dp else 5.dp
+                        ),
+                        color = if (message.isOutgoing)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        modifier = Modifier.fillMaxWidth(0.84f)
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(message.text, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                            Text(
+                                message.time,
+                                modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 24.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 10.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    decorationBox = { inner ->
+                        Box {
+                            if (draft.isEmpty()) Text("پیام آزمایشی بنویس...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            inner()
+                        }
+                    }
+                )
+                IconButton(
+                    onClick = {
+                        val updated = ir.redlighte.rubidesk.data.chat.appendOutgoingMessage(messages, draft, "الان")
+                        if (updated !== messages) {
+                            messages = updated
+                            draft = ""
+                        }
+                    },
+                    enabled = draft.isNotBlank()
+                ) {
+                    Icon(Icons.Rounded.Send, contentDescription = "ارسال پیام", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
