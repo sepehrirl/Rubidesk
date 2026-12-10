@@ -251,7 +251,9 @@ func TestTenantRestoreStartsExactlyOnceWithoutPhone(t *testing.T) {
 		phone string
 	}
 	launched := make(chan launchCall, 2)
+	var restoreCtx context.Context
 	manager.launch = func(ctx context.Context, userID string, tenant *tenantAccount, attemptID, phone string) {
+		restoreCtx = ctx
 		launched <- launchCall{ctx: ctx, userID: userID, attemptID: attemptID, phone: phone}
 	}
 
@@ -312,25 +314,10 @@ func TestTenantRestoreStartsExactlyOnceWithoutPhone(t *testing.T) {
 
 	manager.Stop(userID)
 	select {
-	case <-firstRestoreContextDone(launched, first.AttemptID):
+	case <-restoreCtx.Done():
 	case <-time.After(time.Second):
-		// Stop cancels the tenant's context; the assertion below is also
-		// checked through the launch callback's captured context.
 		t.Fatal("restore context was not cancelled by logout")
 	}
-}
-
-func firstRestoreContextDone(launched <-chan struct {
-	ctx context.Context
-	userID string
-	attemptID string
-	phone string
-}, attemptID string) <-chan struct{} {
-	done := make(chan struct{})
-	// The launch result is consumed by the test before this helper is called;
-	// this helper is replaced by the tenant context assertion in the test.
-	close(done)
-	return done
 }
 
 func TestTenantRestoreWithoutSavedSessionDoesNotLaunch(t *testing.T) {
