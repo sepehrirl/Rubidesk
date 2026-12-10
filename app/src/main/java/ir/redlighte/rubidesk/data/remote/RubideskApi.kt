@@ -27,6 +27,7 @@ class RubideskApi(
 
     suspend fun startLogin(phone: String, appToken: String) = request("POST", "/v1/auth/start", JSONObject().put("phone", phone), bearerToken = appToken)
     suspend fun authStatus(appToken: String) = request("GET", "/v1/auth/status", bearerToken = appToken)
+    suspend fun restoreSession(appToken: String) = request("POST", "/v1/auth/restore", bearerToken = appToken)
     suspend fun submitVerification(attemptId: String, challengeId: String, code: String, appToken: String) =
         request("POST", "/v1/auth/verify", JSONObject()
             .put("attempt_id", attemptId).put("challenge_id", challengeId).put("code", code), bearerToken = appToken)
