@@ -156,10 +156,11 @@ func (m *tenantAccountManager) hasSavedSession(userID string) bool {
 // network-dependent ParsRubika Start flow. A corrupt file, wrong derived key,
 // or incomplete record must never fall through into a fresh sign-in attempt.
 func (m *tenantAccountManager) validateSavedSession(userID string) error {
-	path, err := m.sessionFile(userID)
+	dir, err := ensurePrivateTenantDir(m.dataDir, userID)
 	if err != nil {
 		return err
 	}
+	path := filepath.Join(dir, "rubidesk-session.session")
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -215,9 +216,8 @@ func (m *tenantAccountManager) Restore(userID string) (authSnapshot, error) {
 	return snapshot, err
 }
 func (m *tenantAccountManager) run(ctx context.Context, userID string, tenant *tenantAccount, attemptID, phone string) {
-	dir, err := userStorageDir(m.dataDir, userID)
+	dir, err := ensurePrivateTenantDir(m.dataDir, userID)
 	if err != nil { m.fail(tenant, attemptID, "account_storage_unavailable"); return }
-	if err := os.MkdirAll(dir, 0700); err != nil { m.fail(tenant, attemptID, "account_storage_unavailable"); return }
 	sessionPath := filepath.Join(dir, "rubidesk-session")
 	acc, err := account.New(
 		account.WithPhoneNumber(phone),
