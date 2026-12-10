@@ -30,7 +30,7 @@ func TestRateLimiterSeparatesActionsAndClients(t *testing.T) {
 	}
 }
 
-func TestIdentityLogoutRequiresUserBearerToken(t *testing.T) {
+func TestIdentityLogoutRequiresWorkerCredential(t *testing.T) {
 	s := &service{apiToken:"bridge-secret"}
 	recorder := httptest.NewRecorder()
 	s.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/app/logout", nil))
