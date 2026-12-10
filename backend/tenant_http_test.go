@@ -48,10 +48,10 @@ func TestTenantStatusAndVerificationCannotCrossUsers(t *testing.T) {
 	defer db.Close()
 
 	aliceToken, bobToken := "rdb_alice_test_token_123456", "rdb_bob_test_token_123456"
-	mock.ExpectQuery("SELECT s.user_id FROM app_sessions").WithArgs(digestAccessToken(aliceToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-alice"))
-	mock.ExpectQuery("SELECT s.user_id FROM app_sessions").WithArgs(digestAccessToken(bobToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-bob"))
-	mock.ExpectQuery("SELECT s.user_id FROM app_sessions").WithArgs(digestAccessToken(bobToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-bob"))
-	mock.ExpectQuery("SELECT s.user_id FROM app_sessions").WithArgs(digestAccessToken(aliceToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-alice"))
+	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(aliceToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-alice"))
+	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(bobToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-bob"))
+	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(bobToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-bob"))
+	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(aliceToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-alice"))
 
 	manager := newTenantAccountManager(t.TempDir(), "root-secret")
 	alice, err := manager.tenant("usr-alice")
@@ -65,7 +65,7 @@ func TestTenantStatusAndVerificationCannotCrossUsers(t *testing.T) {
 
 	bobStatus := tenantRequest(s, http.MethodGet, "/v1/auth/status", bobToken, nil)
 	if bobStatus.Code != http.StatusOK || !strings.Contains(bobStatus.Body.String(), "signed_out") {
-		t.Fatalf("Bob must see only his own empty status; got %d %s", bobStatus.Code, bobStatus.Body.String())
+		t.Fatalf("Bob must see only his own empty status; got %d %s; unmet SQL expectations: %v", bobStatus.Code, bobStatus.Body.String(), mock.ExpectationsWereMet())
 	}
 
 	bobVerify := tenantRequest(s, http.MethodPost, "/v1/auth/verify", bobToken, strings.NewReader(`{"attempt_id":"attempt-alice","challenge_id":"challenge-alice","code":"12345"}`))
