@@ -39,6 +39,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +55,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -570,6 +572,33 @@ private fun ContactsScreen() {
                 }
             } finally {
                 busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(status, apiBase) {
+        if (status == "starting" || status == "authenticating") {
+            val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
+            repeat(200) {
+                delay(1_500)
+                try {
+                    val snapshot = api.authStatus()
+                    status = snapshot.optString("status", status)
+                    attemptId = snapshot.optString("attempt_id", attemptId)
+                    challengeId = snapshot.optString("challenge_id", challengeId)
+                    hint = snapshot.optString("hint", hint)
+                    if (status !in listOf("starting", "authenticating")) return@LaunchedEffect
+                } catch (e: Exception) {
+                    error = when (e) {
+                        is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
+                            "خطای سرویس: ${e.errorCode} (کد ${e.statusCode})"
+                        else -> e.message ?: "بررسی وضعیت ورود ناموفق بود."
+                    }
+                    return@LaunchedEffect
+                }
+            }
+            if (status == "starting" || status == "authenticating") {
+                error = "مهلت انتظار برای تأیید ورود تمام شد؛ وضعیت را دوباره بررسی کن."
             }
         }
     }
