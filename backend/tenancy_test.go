@@ -440,3 +440,40 @@ func TestRetryableRestoreErrorClassification(t *testing.T) {
 		})
 	}
 }
+
+
+func TestTenantStopAllPreservesEncryptedSessionForFreshManager(t *testing.T) {
+	root := t.TempDir()
+	const rootSecret = "stable-test-root-secret"
+	const userID = "usr-restart"
+	first := newTenantAccountManager(root, rootSecret)
+
+	path, err := first.sessionFile(userID)
+	if err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
+	store, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(path, storage.SQLiteSuffix), first.sessionPassphrase(userID))
+	if err != nil { t.Fatal(err) }
+	want := storage.Record{Phone:"09120000000", Auth:"saved-auth", GUID:"saved-guid", UserAgent:"RubiDesk restart test", PrivateKey:"saved-key"}
+	if err := store.Save(want); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	tenant, err := first.tenant(userID)
+	if err != nil { t.Fatal(err) }
+	tenant.mu.Lock()
+	tenant.auth = authSnapshot{Status:"authenticated", AttemptID:"before-shutdown"}
+	tenant.mu.Unlock()
+
+	first.StopAll()
+	if !first.hasSavedSession(userID) { t.Fatal("StopAll deleted the encrypted session") }
+
+	second := newTenantAccountManager(root, rootSecret)
+	if err := second.validateSavedSession(userID); err != nil {
+		t.Fatalf("fresh manager could not validate the persisted session: %v", err)
+	}
+	reopened, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(path, storage.SQLiteSuffix), second.sessionPassphrase(userID))
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	got, err := reopened.Load()
+	if err != nil { t.Fatal(err) }
+	if got == nil || *got != want { t.Fatalf("reopened session = %+v, want %+v", got, want) }
+}
