@@ -67,7 +67,7 @@ The backend now contains password-verifier and access-token primitives:
 - PostgreSQL migration `migrations/0001_identity.sql` for app users and
   revocable, expiring sessions.
 
-The repository now also includes a PostgreSQL-backed identity store for atomic registration, login-session creation, token validation, and session revocation, plus a bounded PostgreSQL connection helper. SQL behavior is covered with mocked database tests. The store and database connection are **not yet wired into the HTTP service**: there are no registration/login/logout endpoints, no app-token middleware, and no migration runner. Do not treat the bridge as having app-user authentication until those pieces and their integration tests are complete.
+The repository now also includes a PostgreSQL-backed identity store for atomic registration, login-session creation, token validation, and session revocation, plus a bounded PostgreSQL connection helper. SQL behavior is covered with mocked database tests. The identity store is now wired into the HTTP service when `DATABASE_URL` is configured. Startup applies the identity migration, and registration, login, session validation, and logout endpoints are protected by a Worker-only credential plus app-user bearer authentication where applicable. These endpoints establish RubiDesk identity only; they do not yet isolate Rubika accounts.
 
 ## Delivery sequence
 
@@ -89,8 +89,11 @@ The repository now also includes a PostgreSQL-backed identity store for atomic r
 ## Current status — not production-ready
 
 The bridge still has a single global account.Account, one shared auth state,
-one shared challenge, and one shared encrypted session path. The current
-userStorageDir helper only derives a safe opaque path; it is not wired into
-account creation or request authorization. The Worker still injects one
-shared bridge bearer token. Do not expose this version to multiple users or
-claim multi-user support until all delivery steps and isolation tests pass.
+one shared challenge, and one shared encrypted session path. The `userStorageDir`
+helper only derives a safe opaque path; it is not wired into account creation.
+As a safety measure, all Rubika auth, chats, and message routes now return
+`503 multi_user_isolation_not_ready` even when the shared bridge credential is
+valid. App identity endpoints remain available, but Rubika account operations
+are intentionally unavailable until the per-user account manager and
+cross-tenant isolation tests are complete. Do not expose a build as connected
+to Rubika or claim multi-user support before that work and deployment checks pass.
