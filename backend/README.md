@@ -34,8 +34,9 @@ recreation:
 docker build -t rubidesk-bridge ./backend
 
 docker run --rm -p 8080:8080 \
-  -e RUBIDESK_API_TOKEN='replace-with-a-long-random-value' \
-  -e SESSION_PASSPHRASE='replace-with-a-different-long-random-value' \
+  -e RUBIDESK_API_TOKEN='at-least-32-random-bytes-generated-locally' \
+  -e SESSION_PASSPHRASE='a-different-at-least-32-byte-random-secret' \
+  -e DATABASE_URL='postgres://user:password@db-host:5432/rubidesk?sslmode=require' \
   -v rubidesk-data:/data \
   rubidesk-bridge
 ```
