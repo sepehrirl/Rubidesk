@@ -96,7 +96,14 @@ process restart. Restore is attempted only when that user's expected regular,
 non-empty `.session` file exists. It passes an empty phone number so a missing
 or invalid saved credential cannot silently start a new sign-in flow.
 Explicit logout deletes only that user's session file; graceful shutdown keeps
-session files intact.
+session files intact and creates an atomic, owner-only `.backup` copy of each
+loaded tenant's encrypted SQLite session after closing its account. Restore
+uses that backup if the primary file is missing, and can replace a corrupt
+primary only after a backup copy is successfully validated with the same
+per-user derived passphrase. Backup files are never exposed through HTTP routes
+and are not created by explicit logout. This is a local same-volume recovery
+layer, not protection against loss of the entire persistent volume; off-host
+encrypted backups and retention/rotation remain future operational work.
 
 This is a restore foundation, not a production persistence guarantee: the
 volume must actually be durable, the passphrase must remain stable, and a
