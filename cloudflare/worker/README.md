@@ -1,24 +1,20 @@
-# RubiDesk Companion Worker
+# RubiDesk Cloudflare gateway
 
-This is a minimal Cloudflare Worker scaffold for future supporting endpoints.
+The Worker is the public HTTPS edge for Android. It forwards only the explicit
+/v1 auth, chats and messages allow-list to the Go ParsRubika bridge and injects
+the private bridge bearer token. The APK must never contain that token.
 
-## Current endpoint
+## Required configuration
 
-- `GET /health`: returns service health only.
+Set Worker environment values:
+- RUBIDESK_BRIDGE_ORIGIN: HTTPS origin of the deployed Go bridge, without a trailing slash.
+- RUBIDESK_API_TOKEN: secret matching the Go bridge environment variable. Store it as a Worker secret.
 
-## Security boundary
+The bridge must have durable encrypted session storage and HTTPS reachability
+before this gateway is configured. Account data is never cached.
 
-- This Worker is not a Rubika API proxy.
-- Do not send Rubika OTP codes, passwords, session tokens, private keys, or message bodies here.
-- Do not add a database or storage binding until a concrete product requirement is approved.
-- Do not deploy this Worker to production until its required role and public exposure are reviewed.
+## Current deployment state
 
-## Local development
-
-Run from this directory:
-
-```bash
-npx wrangler dev
-```
-
-Deployment is intentionally not automated in this initial milestone.
+The source is committed, but the live Worker has no upstream origin or token
+configured. API calls return 503 bridge_not_configured until the Go bridge is
+deployed and the secrets are configured.
