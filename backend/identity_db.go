@@ -15,7 +15,8 @@ import (
 var errInvalidDatabaseURL = errors.New("DATABASE_URL must be a PostgreSQL URL")
 
 func openIdentityDB(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	parsed, err := url.Parse(strings.TrimSpace(databaseURL))
+	databaseURL = strings.TrimSpace(databaseURL)
+	parsed, err := url.Parse(databaseURL)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") ||
 		parsed.Host == "" || parsed.User == nil {
 		return nil, errInvalidDatabaseURL
