@@ -49,6 +49,7 @@ type service struct {
 	cancel          context.CancelFunc
 	identity        *identityStore
 	limiter         *rateLimiter
+	tenantLimiter  *rateLimiter
 	tenantAccounts  *tenantAccountManager
 }
 
@@ -97,6 +98,7 @@ func main() {
 		apiToken:        apiToken,
 		identity:        identity,
 		limiter:         newRateLimiter(5, 15*time.Minute),
+		tenantLimiter:   newRateLimiter(120, time.Minute),
 		sessionPassword: sessionPassword,
 		dataDir:         dataDir,
 		tenantAccounts:  newTenantAccountManager(dataDir, sessionPassword),
@@ -138,7 +140,7 @@ func (s *service) routes() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"service": "rubidesk-parsrubika", "status": "ok"})
 	})
 	tenantRoute := func(handler http.Handler) http.Handler {
-		return s.protectWorker(s.requireIdentity(handler))
+		return s.protectWorker(s.requireIdentity(s.limitTenantRequests(handler)))
 	}
 	mux.Handle("POST /v1/auth/start", tenantRoute(http.HandlerFunc(s.tenantStartAuth)))
 	mux.Handle("GET /v1/auth/status", tenantRoute(http.HandlerFunc(s.tenantAuthStatus)))
