@@ -547,7 +547,7 @@ private fun ChatDetailScreen(
 }
 
 @Composable
-private fun AppAccountCard(apiBase: String) {
+private fun AppAccountCard(apiBase: String, onTokenChanged: (String?) -> Unit) {
     val context = LocalContext.current
     val tokenStore = remember(context) { AppTokenStore(context) }
     val validBase = isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
@@ -569,11 +569,13 @@ private fun AppAccountCard(apiBase: String) {
                 try {
                     val session = RubideskApi(apiBase.trim().trimEnd('/')).appSession(saved)
                     accessToken = saved
+                    onTokenChanged(saved)
                     userId = session.optString("user_id")
                     error = ""
                 } catch (_: Exception) {
                     tokenStore.clear()
                     accessToken = null
+                    onTokenChanged(null)
                     userId = ""
                 }
             }
@@ -610,6 +612,7 @@ private fun AppAccountCard(apiBase: String) {
                             } finally {
                                 tokenStore.clear()
                                 accessToken = null
+                                onTokenChanged(null)
                                 userId = ""
                                 password = ""
                                 busy = false
@@ -652,6 +655,7 @@ private fun AppAccountCard(apiBase: String) {
                                 val newToken = result.getString("access_token")
                                 tokenStore.save(newToken)
                                 accessToken = newToken
+                                onTokenChanged(newToken)
                                 userId = result.optString("user_id")
                                 password = ""
                             } catch (e: Exception) {
@@ -681,6 +685,7 @@ private fun AppAccountCard(apiBase: String) {
 
 @Composable
 private fun ContactsScreen() {
+    var appAccessToken by remember { mutableStateOf<String?>(null) }
     var apiBase by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -691,6 +696,8 @@ private fun ContactsScreen() {
     var error by rememberSaveable { mutableStateOf("") }
     var busy by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun requireAppToken(): String = appAccessToken ?: throw IllegalStateException("ابتدا وارد حساب RubiDesk شو.")
 
     fun runRequest(action: suspend () -> org.json.JSONObject) {
         scope.launch {
@@ -717,13 +724,14 @@ private fun ContactsScreen() {
         }
     }
 
-    LaunchedEffect(status, apiBase) {
+    LaunchedEffect(status, apiBase, appAccessToken) {
         if (status == "starting" || status == "authenticating") {
+            val appToken = appAccessToken ?: run { error = "ابتدا وارد حساب RubiDesk شو."; return@LaunchedEffect }
             val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
             repeat(200) {
                 delay(1_500)
                 try {
-                    val snapshot = api.authStatus()
+                    val snapshot = api.authStatus(appToken)
                     status = snapshot.optString("status", status)
                     attemptId = snapshot.optString("attempt_id", attemptId)
                     challengeId = snapshot.optString("challenge_id", challengeId)
@@ -750,7 +758,7 @@ private fun ContactsScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader("اتصال حساب", "ورود امن به حساب روبیکا")
-        AppAccountCard(apiBase = apiBase)
+        AppAccountCard(apiBase = apiBase, onTokenChanged = { appAccessToken = it })
         GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("آدرس درگاه RubiDesk", fontWeight = FontWeight.SemiBold)
@@ -773,9 +781,9 @@ private fun ContactsScreen() {
                 Button(
                     onClick = {
                         val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                        runRequest { api.startLogin(phone.trim()) }
+                        runRequest { api.startLogin(phone.trim(), requireAppToken()) }
                     },
-                    enabled = !busy && validBase && phone.isNotBlank() && status !in listOf("starting", "awaiting_verification", "authenticating", "authenticated"),
+                    enabled = !busy && validBase && appAccessToken != null && phone.isNotBlank() && status !in listOf("starting", "awaiting_verification", "authenticating", "authenticated"),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("درخواست کد تأیید") }
 
@@ -802,18 +810,18 @@ private fun ContactsScreen() {
                     Button(
                         onClick = {
                             val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                            runRequest { api.submitVerification(attemptId, challengeId, code.trim()) }
+                            runRequest { api.submitVerification(attemptId, challengeId, code.trim(), requireAppToken()) }
                         },
-                        enabled = !busy && code.isNotBlank() && attemptId.isNotBlank() && challengeId.isNotBlank(),
+                        enabled = !busy && appAccessToken != null && code.isNotBlank() && attemptId.isNotBlank() && challengeId.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("ارسال کد") }
                 }
                 Button(
                     onClick = {
                         val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                        runRequest { api.authStatus() }
+                        runRequest { api.authStatus(requireAppToken()) }
                     },
-                    enabled = !busy && validBase,
+                    enabled = !busy && validBase && appAccessToken != null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("به‌روزرسانی وضعیت") }
                 if (busy) CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
