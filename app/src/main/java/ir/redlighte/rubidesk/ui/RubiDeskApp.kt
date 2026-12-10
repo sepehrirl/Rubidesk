@@ -547,8 +547,6 @@ private fun ChatDetailScreen(
 }
 
 @Composable
-
-@Composable
 private fun AppAccountCard(apiBase: String) {
     val context = LocalContext.current
     val tokenStore = remember(context) { AppTokenStore(context) }
@@ -681,6 +679,7 @@ private fun AppAccountCard(apiBase: String) {
     }
 }
 
+@Composable
 private fun ContactsScreen() {
     var apiBase by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
