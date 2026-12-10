@@ -42,20 +42,31 @@ func ensurePrivateTenantDir(dataDir, userID string) (string, error) {
 		return "", err
 	}
 	usersDir := filepath.Dir(dir)
-	for _, candidate := range []string{usersDir, dir} {
-		if err := os.MkdirAll(candidate, 0700); err != nil {
-			return "", err
-		}
-		info, err := os.Lstat(candidate)
-		if err != nil {
-			return "", err
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return "", errors.New("tenant storage path is not a real directory")
-		}
-		if err := os.Chmod(candidate, 0700); err != nil {
-			return "", err
-		}
+	// Validate the shared parent before creating the per-user leaf. In
+	// particular, do not let MkdirAll follow a pre-existing users symlink
+	// and create directories outside the configured data root.
+	if err := os.MkdirAll(usersDir, 0700); err != nil {
+		return "", err
+	}
+	if err := enforcePrivateDirectory(usersDir); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	if err := enforcePrivateDirectory(dir); err != nil {
+		return "", err
 	}
 	return dir, nil
+}
+
+func enforcePrivateDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return errors.New("tenant storage path is not a real directory")
+	}
+	return os.Chmod(path, 0700)
 }
