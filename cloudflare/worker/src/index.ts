@@ -15,7 +15,7 @@ type RateLimitState = {
 };
 
 const allowedMethods = new Set(["GET", "POST"]);
-const allowedPath = /^\\/v1\\/(app\\/(register|login|session|logout)|auth\\/(start|status|verify|restore)|chats(\\/[^/]+\\/messages)?|messages)$/;
+const allowedPath = /^\/v1\/(app\/(register|login|session|logout)|auth\/(start|status|verify|restore)|chats(\/[^/]+\/messages)?|messages)$/;
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -124,18 +124,18 @@ export default {
 
     const isIdentityWrite = request.method === "POST" &&
       (url.pathname === "/v1/app/register" || url.pathname === "/v1/app/login");
-    const isTenantAccountRoute = /^\\/v1\\/(auth\\/(start|status|verify|restore)|chats(\\/[^/]+\\/messages)?|messages)$/.test(url.pathname);
+    const isTenantAccountRoute = /^\/v1\/(auth\/(start|status|verify|restore)|chats(\/[^/]+\/messages)?|messages)$/.test(url.pathname);
     const isAppSessionRoute = url.pathname === "/v1/app/session" || url.pathname === "/v1/app/logout";
     const clientIP = request.headers.get("cf-connecting-ip")?.trim() || "unknown";
     const authorization = request.headers.get("authorization")?.trim() ?? "";
 
     if (isIdentityWrite) {
-      const limited = await consumeRateLimit(env, `identity:${clientIP}`, { limit: 5, windowMs: 15 * 60 * 1000 });
+      const limited = await consumeRateLimit(env, \`identity:\${clientIP}\`, { limit: 5, windowMs: 15 * 60 * 1000 });
       if (limited) return limited;
     } else if (isTenantAccountRoute || isAppSessionRoute) {
       const bucket = authorization.startsWith("Bearer ") && authorization.length > 7
-        ? `user:${authorization.slice(7)}`
-        : `unauthenticated:${clientIP}`;
+        ? \`user:\${authorization.slice(7)}\`
+        : \`unauthenticated:\${clientIP}\`;
       const limited = await consumeRateLimit(env, bucket, {
         limit: bucket.startsWith("user:") ? 120 : 20,
         windowMs: 60 * 1000,
@@ -143,7 +143,7 @@ export default {
       if (limited) return limited;
     }
 
-    const origin = env.RUBIDESK_BRIDGE_ORIGIN.replace(/\\/$/, "");
+    const origin = env.RUBIDESK_BRIDGE_ORIGIN.replace(/\/$/, "");
     const upstreamUrl = new URL(origin + url.pathname + url.search);
     if (upstreamUrl.protocol !== "https:") {
       return Response.json({ error: "upstream_must_use_https" }, { status: 503 });
