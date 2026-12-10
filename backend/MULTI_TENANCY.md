@@ -1,0 +1,84 @@
+# Multi-user backend architecture
+
+## Security invariant
+
+A RubiDesk user may access only the Rubika account, encrypted session, and
+application data bound to the identity established by the bridge's verified
+authentication layer. A request header or body field supplied by the Android
+client is never an identity source.
+
+## Target request flow
+
+1. The user registers or signs in to RubiDesk using an app identity.
+2. The bridge verifies credentials and issues a cryptographically random,
+   opaque bearer token. Only a hash of that token is stored.
+3. Middleware validates the token, checks expiry/revocation, and places the
+   internal immutable user ID in request context.
+4. Every account operation resolves an account manager entry using only that
+   context identity.
+5. The account manager derives a private storage directory for that user and
+   opens that user's encrypted ParsRubika SQLite session.
+6. Logout/revocation cancels that user's account listener and closes its
+   account without affecting other users.
+
+## Identity and token storage
+
+- Use a durable relational store for app users and sessions.
+- Store password verifiers using Argon2id with a unique random salt and
+  parameters selected for the deployment budget; never store plaintext
+  passwords.
+- Generate high-entropy opaque access tokens with crypto/rand; store only a
+  SHA-256 token digest, user ID, creation/expiry timestamps, and revocation
+  state. Compare token digests in constant time.
+- Enforce rate limits for registration and credential verification at the
+  edge and bridge. Return generic credential errors.
+- Never accept a caller-provided user_id, X-User-ID, or similar field as
+  authorization identity.
+
+## Per-user Rubika isolation
+
+- Keep one account lifecycle object per authenticated app user.
+- Derive each session path from the internal user ID using a full SHA-256
+  digest; never use phone numbers or raw user IDs as filesystem path segments.
+- Keep each user's session encryption key separate from the app bearer-token
+  secret. Prefer envelope encryption or a KMS-backed per-user key hierarchy
+  before production.
+- Use a persistent volume or durable encrypted storage. Container-local
+  ephemeral disks are not an acceptable production session store.
+- Serialize lifecycle transitions per user. Do not hold a global lock while
+  performing network I/O; do not allow one user's login/logout to mutate
+  another user's account state.
+
+## Data access
+
+All account routes must obtain the authenticated identity from middleware,
+then resolve the account for that identity. Chat GUIDs and message identifiers
+are not authorization credentials. Every read and send operation must use
+the resolved user's account, with tests proving that user A cannot read or
+send through user B's account.
+
+## Delivery sequence
+
+1. **Tenant storage primitive** — deterministic opaque per-user path derivation
+   and validation tests. This is the first isolated foundation; it does not
+   yet enable multi-user API access.
+2. **Durable app identity** — schema, registration/login, password hashing,
+   opaque revocable tokens, migration and integration tests.
+3. **Authenticated tenant context** — middleware that creates a trusted
+   internal identity context; remove the shared bridge-token authorization
+   model from user-facing routes.
+4. **Account manager** — independent account state, challenge channels,
+   cancellation, listener and encrypted session per user.
+5. **Route isolation** — bind every chats/messages/auth operation to the
+   authenticated user; cross-tenant denial tests.
+6. **Persistence and operations** — durable session storage, backup/restore,
+   cleanup, rate limits, observability without secrets, and deployment tests.
+
+## Current status — not production-ready
+
+The bridge still has a single global account.Account, one shared auth state,
+one shared challenge, and one shared encrypted session path. The current
+userStorageDir helper only derives a safe opaque path; it is not wired into
+account creation or request authorization. The Worker still injects one
+shared bridge bearer token. Do not expose this version to multiple users or
+claim multi-user support until all delivery steps and isolation tests pass.
