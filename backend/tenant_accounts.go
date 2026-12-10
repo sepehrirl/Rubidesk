@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/account"
+	parsrubikaerrors "github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/core/errors"
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/storage"
 )
 
@@ -228,7 +229,15 @@ func (m *tenantAccountManager) run(ctx context.Context, userID string, tenant *t
 	if err != nil { m.fail(tenant, attemptID, "account_initialization_failed"); return }
 	if err := acc.Start(ctx, phone); err != nil {
 		_ = acc.Close()
-		if ctx.Err() == nil { m.fail(tenant, attemptID, "rubika_sign_in_failed") }
+		if ctx.Err() == nil {
+			if phone == "" && isRetryableRestoreError(err) {
+				m.fail(tenant, attemptID, "restore_temporarily_unavailable")
+			} else if phone == "" {
+				m.fail(tenant, attemptID, "saved_session_rejected")
+			} else {
+				m.fail(tenant, attemptID, "rubika_sign_in_failed")
+			}
+		}
 		return
 	}
 
@@ -372,3 +381,15 @@ func (m *tenantAccountManager) fail(tenant *tenantAccount, attemptID, code strin
 		tenant.auth = authSnapshot{Status:"failed", AttemptID:attemptID, Error:code}
 	}
 }
+
+// isRetryableRestoreError distinguishes temporary transport/API availability
+// failures from authentication/session rejection without parsing error text.
+func isRetryableRestoreError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	return parsrubikaerrors.IsKind(err, parsrubikaerrors.KindNetwork) ||
+		parsrubikaerrors.IsKind(err, parsrubikaerrors.KindTimeout) ||
+		parsrubikaerrors.IsKind(err, parsrubikaerrors.KindAPI)
+}
+
