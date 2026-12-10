@@ -17,9 +17,13 @@ message history, sending messages, and live WebSocket updates.
 - The session database is encrypted at rest using ParsRubika's
   `WithSQLiteSessionPassphrase`. Keep `SESSION_PASSPHRASE` private and back it
   up securely; losing it makes the saved session unreadable.
-- Protect every non-health endpoint with a high-entropy `RUBIDESK_API_TOKEN`.
-  Put the app-to-bridge connection behind HTTPS. Do not expose port 8080
-  directly to the public internet.
+- Protect the bridge behind the Cloudflare Worker. The Worker secret is sent
+  in `X-RubiDesk-Worker-Token`; the Android app never contains this secret.
+- Rubika account routes additionally require the authenticated RubiDesk user's
+  app bearer token in `Authorization`. A Worker secret alone cannot access an
+  account.
+- Put the Worker-to-bridge connection behind HTTPS and restrict the bridge
+  origin so it cannot be reached directly from the public internet.
 
 ## Local development
 
@@ -41,23 +45,20 @@ commit them.
 
 ## API
 
-All routes except `GET /health` require
-`Authorization: Bearer <RUBIDESK_API_TOKEN>`.
+- `GET /health`: liveness endpoint.
+- `POST /v1/app/register` and `POST /v1/app/login`: require the Worker
+  credential; issue an app-user bearer token.
+- `GET /v1/app/session` and `POST /v1/app/logout`: require both the Worker
+  credential and the app-user bearer token.
+- `/v1/auth/*`, `/v1/chats*`, and `/v1/messages`: require both credentials.
+  The user identity is taken only from the validated bearer token, never from
+  a caller-supplied user ID.
 
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/health` | Liveness check |
-| POST | `/v1/auth/start` | Start a Rubika account sign-in using `{"phone":"..." }` |
-| GET | `/v1/auth/status` | Read sign-in state and the current challenge hint |
-| POST | `/v1/auth/verify` | Submit a code/password from the app UI |
-| GET | `/v1/chats` | Fetch the signed-in account's chats |
-| GET | `/v1/chats/{guid}/messages` | Fetch the latest 50 messages |
-| POST | `/v1/messages` | Send `{"object_guid":"...","text":"..." }` |
-
-Authentication is a two-step flow: start the attempt, poll status until a
-challenge appears, then submit the code or two-step password through the app.
-The challenge expires after five minutes. The service keeps one account session
-per container instance in this first bridge version.
+Each authenticated RubiDesk user has independent account state, verification
+challenge, cancellation lifecycle, encrypted SQLite session path, and
+user-derived session passphrase. The manager caps its in-memory tenant
+registry at 10,000 users to bound memory use. Verification challenges expire
+after five minutes.
 
 ## Cloudflare deployment note
 
