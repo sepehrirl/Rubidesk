@@ -147,7 +147,18 @@ func (m *tenantAccountManager) Restore(userID string) (authSnapshot, error) {
 	if !m.hasSavedSession(userID) {
 		return authSnapshot{Status: "signed_out"}, nil
 	}
-	return m.start(userID, "", true)
+	snapshot, err := m.start(userID, "", true)
+	if errors.Is(err, errTenantAuthInProgress) {
+		tenant, tenantErr := m.tenant(userID)
+		if tenantErr != nil {
+			return authSnapshot{}, tenantErr
+		}
+		tenant.mu.RLock()
+		snapshot = tenant.auth
+		tenant.mu.RUnlock()
+		return snapshot, nil
+	}
+	return snapshot, err
 }
 func (m *tenantAccountManager) run(ctx context.Context, userID string, tenant *tenantAccount, attemptID, phone string) {
 	dir, err := userStorageDir(m.dataDir, userID)
@@ -265,20 +276,21 @@ func (m *tenantAccountManager) Stop(userID string) {
 	m.mu.Lock()
 	tenant := m.users[userID]
 	m.mu.Unlock()
-	if tenant == nil { return }
-	tenant.mu.Lock()
-	cancel, acc := tenant.cancel, tenant.account
-	tenant.cancel, tenant.account, tenant.challenge = nil, nil, nil
-	tenant.auth = authSnapshot{Status:"signed_out"}
-	tenant.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if tenant != nil {
+		tenant.mu.Lock()
+		cancel, acc := tenant.cancel, tenant.account
+		tenant.cancel, tenant.account, tenant.challenge = nil, nil, nil
+		tenant.auth = authSnapshot{Status:"signed_out"}
+		tenant.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		if acc != nil {
+			_ = acc.Close()
+		}
 	}
-	if acc != nil {
-		_ = acc.Close()
-	}
-	// Explicit logout deletes only this user's persisted session. StopAll,
-	// used for graceful process shutdown, deliberately preserves sessions.
+	// Explicit logout deletes only this user's persisted session, even when
+	// this process has not loaded that tenant yet. StopAll preserves sessions.
 	if path, err := m.sessionFile(userID); err == nil {
 		_ = os.Remove(path)
 	}
