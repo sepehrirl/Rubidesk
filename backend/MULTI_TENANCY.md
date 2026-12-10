@@ -104,7 +104,7 @@ per-user status/challenge separation, cross-user verification denial, and
 logout isolation. Legacy global-account handler code remains in the source
 but is not bound to public routes.
 
-**Still blocking production:** durable encrypted session storage and recovery,
+Tenant account endpoints also have a per-user in-process rate limit (120 requests per minute); registration/login retain their separate stricter IP-based limiter. This limiter must move to a shared edge/store before horizontally scaling multiple bridge instances.\n\n**Still blocking production:** durable encrypted session storage and recovery,
 strict network/origin restriction so the bridge cannot be reached around the
 Worker, a shared rate limiter for multiple bridge instances, and end-to-end
 testing against a deployed HTTPS Worker and persistent backend. Until those
