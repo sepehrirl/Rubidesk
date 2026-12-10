@@ -692,6 +692,7 @@ private fun ContactsScreen() {
     var attemptId by rememberSaveable { mutableStateOf("") }
     var challengeId by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("signed_out") }
+    var authErrorCode by rememberSaveable { mutableStateOf("") }
     var hint by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf("") }
     var busy by rememberSaveable { mutableStateOf(false) }
@@ -712,6 +713,7 @@ private fun ContactsScreen() {
                 attemptId = result.optString("attempt_id", attemptId)
                 challengeId = result.optString("challenge_id", challengeId)
                 hint = result.optString("hint", hint)
+                authErrorCode = result.optString("error", authErrorCode)
             } catch (e: Exception) {
                 error = when (e) {
                     is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
@@ -725,7 +727,7 @@ private fun ContactsScreen() {
     }
 
     LaunchedEffect(status, apiBase, appAccessToken) {
-        if (status == "starting" || status == "authenticating") {
+        if (status == "starting" || status == "restoring" || status == "authenticating") {
             val appToken = appAccessToken ?: run { error = "ابتدا وارد حساب RubiDesk شو."; return@LaunchedEffect }
             val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
             repeat(200) {
@@ -736,7 +738,8 @@ private fun ContactsScreen() {
                     attemptId = snapshot.optString("attempt_id", attemptId)
                     challengeId = snapshot.optString("challenge_id", challengeId)
                     hint = snapshot.optString("hint", hint)
-                    if (status !in listOf("starting", "authenticating")) return@LaunchedEffect
+                    authErrorCode = snapshot.optString("error", authErrorCode)
+                    if (status !in listOf("starting", "restoring", "authenticating")) return@LaunchedEffect
                 } catch (e: Exception) {
                     error = when (e) {
                         is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
@@ -746,7 +749,7 @@ private fun ContactsScreen() {
                     return@LaunchedEffect
                 }
             }
-            if (status == "starting" || status == "authenticating") {
+            if (status == "starting" || status == "restoring" || status == "authenticating") {
                 error = "مهلت انتظار برای تأیید ورود تمام شد؛ وضعیت را دوباره بررسی کن."
             }
         }
@@ -791,13 +794,14 @@ private fun ContactsScreen() {
                         val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
                         runRequest { api.startLogin(phone.trim(), requireAppToken()) }
                     },
-                    enabled = !busy && validBase && appAccessToken != null && phone.isNotBlank() && status !in listOf("starting", "awaiting_verification", "authenticating", "authenticated"),
+                    enabled = !busy && validBase && appAccessToken != null && phone.isNotBlank() && status !in listOf("starting", "restoring", "awaiting_verification", "authenticating", "authenticated"),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("درخواست کد تأیید") }
 
-                if (status in listOf("starting", "awaiting_verification", "authenticating", "authenticated", "failed", "disconnected")) {
+                if (status in listOf("starting", "restoring", "awaiting_verification", "authenticating", "authenticated", "failed", "disconnected")) {
                     Text("وضعیت: " + when (status) {
                         "starting" -> "در حال شروع ورود"
+                        "restoring" -> "در حال بازیابی نشست ذخیره‌شده"
                         "awaiting_verification" -> "منتظر کد تأیید"
                         "authenticating" -> "در حال تأیید حساب"
                         "authenticated" -> "حساب متصل شد"
@@ -805,6 +809,21 @@ private fun ContactsScreen() {
                         "failed" -> "ورود ناموفق"
                         else -> status
                     }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                }
+                if (appAccessToken != null && validBase && status !in listOf("starting", "restoring", "awaiting_verification", "authenticating", "authenticated")) {
+                    OutlinedButton(
+                        onClick = {
+                            val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
+                            runRequest { api.restoreSession(requireAppToken()) }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("بازیابی نشست ذخیره‌شده") }
+                }
+                if (authErrorCode == "restore_temporarily_unavailable") {
+                    Text("ارتباط با روبیکا موقتاً برقرار نشد؛ نشست حفظ شده و می‌توانی بازیابی را دوباره امتحان کنی.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                } else if (authErrorCode == "saved_session_rejected" || authErrorCode == "saved_session_invalid") {
+                    Text("نشست ذخیره‌شده معتبر نیست؛ برای اتصال دوباره باید ورود تازه انجام شود.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
                 if (status == "awaiting_verification") {
                     if (hint.isNotBlank()) Text("راهنما: $hint", color = MaterialTheme.colorScheme.onSurfaceVariant)
