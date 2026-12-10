@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/storage"
+	parsrubikaerrors "github.com/AbolfazlZarei-dev/ParsRubika-bot-go/v4/core/errors"
 )
 
 func TestUserStorageDirIsStableAndIsolated(t *testing.T) {
@@ -411,5 +413,30 @@ func TestTenantRestoreMarksCorruptSessionFailedWithoutLaunching(t *testing.T) {
 	case <-launched:
 		t.Fatal("invalid saved session launched ParsRubika")
 	default:
+	}
+}
+
+
+func TestRetryableRestoreErrorClassification(t *testing.T) {
+	tests := []struct {
+		name string
+		err error
+		want bool
+	}{
+		{name:"network", err:parsrubikaerrors.ErrNetwork, want:true},
+		{name:"timeout", err:parsrubikaerrors.ErrTimeout, want:true},
+		{name:"temporary API error", err:parsrubikaerrors.ErrServerError, want:true},
+		{name:"rate limited API", err:parsrubikaerrors.ErrTooManyRequests, want:true},
+		{name:"invalid auth", err:parsrubikaerrors.ErrInvalidAuth, want:false},
+		{name:"not registered", err:parsrubikaerrors.ErrNotRegistered, want:false},
+		{name:"corrupt session", err:parsrubikaerrors.ErrSessionCorrupt, want:false},
+		{name:"unknown", err:errors.New("unknown failure"), want:false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isRetryableRestoreError(tt.err); got != tt.want {
+				t.Fatalf("isRetryableRestoreError(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
 	}
 }
