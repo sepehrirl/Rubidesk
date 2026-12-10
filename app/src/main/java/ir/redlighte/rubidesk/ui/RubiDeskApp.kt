@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -674,14 +675,16 @@ private fun GlassPanel(
     content: @Composable () -> Unit
 ) {
     Surface(
-        modifier = modifier.border(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-            shape = RoundedCornerShape(corner)
-        ),
+        modifier = modifier
+            .shadow(12.dp, RoundedCornerShape(corner))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(corner)
+            ),
         shape = RoundedCornerShape(corner),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-        tonalElevation = 0.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        tonalElevation = 1.dp,
         shadowElevation = 0.dp
     ) {
         content()
