@@ -144,6 +144,7 @@ func (s *service) routes() http.Handler {
 		return s.protectWorker(s.requireIdentity(s.limitTenantRequests(handler)))
 	}
 	mux.Handle("POST /v1/auth/start", tenantRoute(http.HandlerFunc(s.tenantStartAuth)))
+	mux.Handle("POST /v1/auth/restore", tenantRoute(http.HandlerFunc(s.tenantRestoreAuth)))
 	mux.Handle("GET /v1/auth/status", tenantRoute(http.HandlerFunc(s.tenantAuthStatus)))
 	mux.Handle("POST /v1/auth/verify", tenantRoute(http.HandlerFunc(s.tenantVerifyAuth)))
 	mux.Handle("GET /v1/chats", tenantRoute(http.HandlerFunc(s.tenantGetChats)))
