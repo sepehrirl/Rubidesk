@@ -67,6 +67,7 @@ func clientIP(r *http.Request) string {
 func (s *service) identityRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/app/register", s.protectWorker(http.HandlerFunc(s.registerAppUser)))
 	mux.Handle("POST /v1/app/login", s.protectWorker(http.HandlerFunc(s.loginAppUser)))
+	mux.Handle("GET /v1/app/session", s.protectWorker(s.requireIdentity(http.HandlerFunc(s.currentAppSession))))
 	mux.Handle("POST /v1/app/logout", s.protectWorker(s.requireIdentity(http.HandlerFunc(s.logoutAppUser))))
 }
 
@@ -171,6 +172,16 @@ func (s *service) requireIdentity(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityContextKey{}, userID)))
 	})
+}
+
+
+func (s *service) currentAppSession(w http.ResponseWriter, r *http.Request) {
+	userID, ok := identityUserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"user_id": userID, "status": "authenticated"})
 }
 
 func (s *service) logoutAppUser(w http.ResponseWriter, r *http.Request) {
