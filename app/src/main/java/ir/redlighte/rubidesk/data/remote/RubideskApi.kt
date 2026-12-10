@@ -9,10 +9,23 @@ import java.net.URL
 /** HTTPS client for the Cloudflare gateway. The APK never stores the bridge secret. */
 class RubideskApi(
     private val baseUrl: String,
+    private val accessToken: String? = null,
     private val connectionFactory: (URL) -> HttpURLConnection = {
         it.openConnection() as HttpURLConnection
     }
 ) {
+    suspend fun register(username: String, password: String) =
+        request("POST", "/v1/app/register", JSONObject().put("username", username).put("password", password))
+
+    suspend fun login(username: String, password: String) =
+        request("POST", "/v1/app/login", JSONObject().put("username", username).put("password", password))
+
+    suspend fun appSession(token: String) =
+        request("GET", "/v1/app/session", bearerToken = token)
+
+    suspend fun logout(token: String) =
+        request("POST", "/v1/app/logout", bearerToken = token)
+
     suspend fun startLogin(phone: String) = request("POST", "/v1/auth/start", JSONObject().put("phone", phone))
     suspend fun authStatus() = request("GET", "/v1/auth/status")
     suspend fun submitVerification(attemptId: String, challengeId: String, code: String) =
@@ -26,7 +39,7 @@ class RubideskApi(
     suspend fun sendMessage(chatGuid: String, text: String) =
         request("POST", "/v1/messages", JSONObject().put("object_guid", chatGuid).put("text", text))
 
-    private suspend fun request(method: String, path: String, body: JSONObject? = null): JSONObject =
+    private suspend fun request(method: String, path: String, body: JSONObject? = null, bearerToken: String? = accessToken): JSONObject =
         withContext(Dispatchers.IO) {
             val base = baseUrl.trim().trimEnd('/')
             require(isSecureApiBaseUrl(base)) { "A valid HTTPS RubiDesk API address is required." }
@@ -37,6 +50,7 @@ class RubideskApi(
                 connection.connectTimeout = 12_000
                 connection.readTimeout = 20_000
                 connection.setRequestProperty("Accept", "application/json")
+                if (!bearerToken.isNullOrBlank()) connection.setRequestProperty("Authorization", "Bearer $bearerToken")
                 if (body != null) {
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
