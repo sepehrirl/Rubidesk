@@ -1,17 +1,14 @@
+import { DurableObject } from "cloudflare:workers";
+
 export interface Env {
   RUBIDESK_BRIDGE_ORIGIN: string;
   RUBIDESK_API_TOKEN: string;
-  RATE_LIMITER: DurableObjectNamespace;
+  RATE_LIMITER: DurableObjectNamespace<RateLimitDO>;
 }
-
-type RateLimitConfig = {
-  limit: number;
-  windowMs: number;
-};
 
 type RateLimitState = {
   count: number;
-  resetAt: number;
+  reset_at: number;
 };
 
 const allowedMethods = new Set(["GET", "POST"]);
@@ -25,87 +22,80 @@ async function sha256Hex(value: string): Promise<string> {
 async function consumeRateLimit(
   env: Env,
   bucket: string,
-  config: RateLimitConfig,
+  limit: number,
+  windowMs: number,
 ): Promise<Response | null> {
   if (!env.RATE_LIMITER) {
     return Response.json({ error: "rate_limiter_unavailable" }, { status: 503 });
   }
   try {
     const id = env.RATE_LIMITER.idFromName(await sha256Hex(bucket));
-    const stub = env.RATE_LIMITER.get(id);
-    const result = await stub.fetch("https://rate-limit.internal/consume", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(config),
-    });
-    if (result.status === 429) {
+    const result = await env.RATE_LIMITER.get(id).consume(limit, windowMs);
+    if (!result.allowed) {
       return new Response(JSON.stringify({ error: "rate_limit_exceeded" }), {
         status: 429,
         headers: {
           "content-type": "application/json; charset=utf-8",
-          "retry-after": result.headers.get("retry-after") ?? "60",
+          "retry-after": String(result.retryAfter),
           "cache-control": "no-store",
         },
       });
     }
-    if (!result.ok) {
-      return Response.json({ error: "rate_limiter_unavailable" }, { status: 503 });
-    }
     return null;
   } catch {
-    // Fail closed: protected routes must not bypass limits during DO outages.
     return Response.json({ error: "rate_limiter_unavailable" }, { status: 503 });
   }
 }
 
-export class RateLimitDO {
-  constructor(private readonly state: DurableObjectState) {}
+export class RateLimitDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS rate_limits (id INTEGER PRIMARY KEY CHECK (id = 1), count INTEGER NOT NULL, reset_at INTEGER NOT NULL)"
+    );
+  }
 
-  async fetch(request: Request): Promise<Response> {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/consume") {
-      return new Response("Not Found", { status: 404 });
-    }
-
-    let config: RateLimitConfig;
-    try {
-      config = await request.json() as RateLimitConfig;
-    } catch {
-      return Response.json({ error: "invalid_rate_limit_config" }, { status: 400 });
-    }
+  async consume(
+    limit: number,
+    windowMs: number,
+  ): Promise<{ allowed: boolean; retryAfter: number }> {
     if (
-      !Number.isSafeInteger(config.limit) || config.limit < 1 || config.limit > 10000 ||
-      !Number.isSafeInteger(config.windowMs) || config.windowMs < 1000 || config.windowMs > 86400000
+      !Number.isSafeInteger(limit) || limit < 1 || limit > 10000 ||
+      !Number.isSafeInteger(windowMs) || windowMs < 1000 || windowMs > 86400000
     ) {
-      return Response.json({ error: "invalid_rate_limit_config" }, { status: 400 });
+      throw new Error("invalid_rate_limit_config");
     }
 
     const now = Date.now();
-    const outcome = await this.state.storage.transaction(async (txn) => {
-      let current = await txn.get<RateLimitState>("bucket");
-      if (!current || now >= current.resetAt) {
-        current = { count: 0, resetAt: now + config.windowMs };
-      }
-      if (current.count >= config.limit) {
-        return { allowed: false, resetAt: current.resetAt };
-      }
-      current.count += 1;
-      await txn.put("bucket", current);
-      return { allowed: true, resetAt: current.resetAt };
-    });
+    const rows = this.ctx.storage.sql
+      .exec<RateLimitState>("SELECT count, reset_at FROM rate_limits WHERE id = 1")
+      .toArray();
+    let current = rows[0];
 
-    await this.state.storage.setAlarm(outcome.resetAt);
-    if (!outcome.allowed) {
-      const retryAfter = Math.max(1, Math.ceil((outcome.resetAt - now) / 1000));
-      return Response.json(
-        { allowed: false },
-        { status: 429, headers: { "retry-after": String(retryAfter) } },
-      );
+    if (!current || now >= current.reset_at) {
+      current = { count: 0, reset_at: now + windowMs };
     }
-    return Response.json({ allowed: true });
+
+    if (current.count >= limit) {
+      await this.ctx.storage.setAlarm(current.reset_at);
+      return {
+        allowed: false,
+        retryAfter: Math.max(1, Math.ceil((current.reset_at - now) / 1000)),
+      };
+    }
+
+    current.count += 1;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO rate_limits (id, count, reset_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET count = excluded.count, reset_at = excluded.reset_at",
+      current.count,
+      current.reset_at,
+    );
+    await this.ctx.storage.setAlarm(current.reset_at);
+    return { allowed: true, retryAfter: 0 };
   }
 
   async alarm(): Promise<void> {
-    await this.state.storage.delete("bucket");
+    this.ctx.storage.sql.exec("DELETE FROM rate_limits WHERE id = 1");
   }
 }
 
@@ -130,16 +120,14 @@ export default {
     const authorization = request.headers.get("authorization")?.trim() ?? "";
 
     if (isIdentityWrite) {
-      const limited = await consumeRateLimit(env, \`identity:\${clientIP}\`, { limit: 5, windowMs: 15 * 60 * 1000 });
+      const limited = await consumeRateLimit(env, "identity:" + clientIP, 5, 15 * 60 * 1000);
       if (limited) return limited;
     } else if (isTenantAccountRoute || isAppSessionRoute) {
-      const bucket = authorization.startsWith("Bearer ") && authorization.length > 7
-        ? \`user:\${authorization.slice(7)}\`
-        : \`unauthenticated:\${clientIP}\`;
-      const limited = await consumeRateLimit(env, bucket, {
-        limit: bucket.startsWith("user:") ? 120 : 20,
-        windowMs: 60 * 1000,
-      });
+      const authenticated = authorization.startsWith("Bearer ") && authorization.length > 7;
+      const bucket = authenticated
+        ? "user:" + authorization.slice(7)
+        : "unauthenticated:" + clientIP;
+      const limited = await consumeRateLimit(env, bucket, authenticated ? 120 : 20, 60 * 1000);
       if (limited) return limited;
     }
 
