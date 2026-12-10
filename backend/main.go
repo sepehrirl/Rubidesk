@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -384,6 +385,8 @@ func (s *service) stopAccount() {
 	cancel := s.cancel
 	acc := s.account
 	s.account = nil
+	s.challenge = nil
+	s.auth = authSnapshot{Status: "signed_out"}
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -394,8 +397,8 @@ func (s *service) stopAccount() {
 }
 
 func validPhone(phone string) bool {
-	phone = strings.TrimSpace(phone)
-	if len(phone) < 7 || len(phone) > 20 {
+	phone = normalizeDigits(strings.TrimSpace(phone))
+	if len(phone) < 7 || len(phone) > 24 {
 		return false
 	}
 	digits := 0
@@ -415,6 +418,21 @@ func validPhone(phone string) bool {
 	return digits >= 7 && digits <= 15
 }
 
+func normalizeDigits(value string) string {
+	var out strings.Builder
+	for _, r := range value {
+		switch {
+		case r >= '۰' && r <= '۹':
+			out.WriteRune('0' + (r - '۰'))
+		case r >= '٠' && r <= '٩':
+			out.WriteRune('0' + (r - '٠'))
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
+}
+
 func validObjectGUID(guid string) bool {
 	if len(guid) < 4 || len(guid) > 128 {
 		return false
@@ -430,7 +448,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 		writeError(w, http.StatusBadRequest, "invalid_json")
 		return false
 	}
-	if decoder.Decode(&struct{}{}) == nil {
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		writeError(w, http.StatusBadRequest, "invalid_json")
 		return false
 	}
