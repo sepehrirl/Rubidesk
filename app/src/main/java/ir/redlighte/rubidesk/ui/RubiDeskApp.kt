@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -552,7 +554,7 @@ private fun AppAccountCard(apiBase: String) {
     val tokenStore = remember(context) { AppTokenStore(context) }
     val validBase = isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
     var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var isRegister by rememberSaveable { mutableStateOf(false) }
     var accessToken by remember { mutableStateOf(tokenStore.read()) }
     var userId by rememberSaveable { mutableStateOf("") }
@@ -745,7 +747,7 @@ private fun ContactsScreen() {
 
     val validBase = ir.redlighte.rubidesk.data.remote.isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(top = 18.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader("اتصال حساب", "ورود امن به حساب روبیکا")
