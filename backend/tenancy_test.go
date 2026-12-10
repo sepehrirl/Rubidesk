@@ -103,3 +103,18 @@ func TestTenantStopDoesNotAffectOtherUsers(t *testing.T) {
 		t.Fatalf("stopping Alice changed Bob's state: %+v", bobStatus)
 	}
 }
+
+
+func TestTenantRegistryHasHardCapacity(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "root-secret")
+	manager.maxUsers = 2
+	if _, err := manager.tenant("user-a"); err != nil { t.Fatal(err) }
+	if _, err := manager.tenant("user-b"); err != nil { t.Fatal(err) }
+	if _, err := manager.tenant("user-c"); err != errTenantCapacityReached {
+		t.Fatalf("third tenant error = %v, want capacity error", err)
+	}
+	// Existing users remain available even after the registry reaches capacity.
+	if _, err := manager.tenant("user-a"); err != nil {
+		t.Fatalf("existing tenant rejected at capacity: %v", err)
+	}
+}
