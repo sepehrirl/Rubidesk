@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -117,4 +118,33 @@ func TestTenantRegistryHasHardCapacity(t *testing.T) {
 	if _, err := manager.tenant("user-a"); err != nil {
 		t.Fatalf("existing tenant rejected at capacity: %v", err)
 	}
+}
+
+
+func TestTenantSessionFileDetectionIsPerUser(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "root-secret")
+	alicePath, err := manager.sessionFile("usr-alice")
+	if err != nil { t.Fatal(err) }
+	bobPath, err := manager.sessionFile("usr-bob")
+	if err != nil { t.Fatal(err) }
+	if filepath.Ext(alicePath) != ".session" { t.Fatalf("extension = %q", filepath.Ext(alicePath)) }
+	if alicePath == bobPath { t.Fatal("users share a session path") }
+	if manager.hasSavedSession("usr-alice") { t.Fatal("missing session reported as present") }
+	if err := os.MkdirAll(filepath.Dir(alicePath), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(alicePath, []byte("encrypted-placeholder"), 0600); err != nil { t.Fatal(err) }
+	if !manager.hasSavedSession("usr-alice") { t.Fatal("Alice's session was not detected") }
+	if manager.hasSavedSession("usr-bob") { t.Fatal("Alice's session leaked into Bob's namespace") }
+}
+
+func TestTenantLogoutRemovesOnlyOwnSessionFile(t *testing.T) {
+	manager := newTenantAccountManager(t.TempDir(), "root-secret")
+	for _, userID := range []string{"usr-alice", "usr-bob"} {
+		path, err := manager.sessionFile(userID)
+		if err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(path, []byte("encrypted-placeholder"), 0600); err != nil { t.Fatal(err) }
+	}
+	manager.Stop("usr-alice")
+	if manager.hasSavedSession("usr-alice") { t.Fatal("Alice's session survived logout") }
+	if !manager.hasSavedSession("usr-bob") { t.Fatal("Alice's logout removed Bob's session") }
 }
