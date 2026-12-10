@@ -54,6 +54,26 @@ func (s *service) tenantStartAuth(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *service) tenantRestoreAuth(w http.ResponseWriter, r *http.Request) {
+	if !s.tenantManagerReady(w) { return }
+	userID, ok := identityUserID(r.Context())
+	if !ok { writeError(w, http.StatusUnauthorized, "unauthorized"); return }
+	snapshot, err := s.tenantAccounts.Restore(userID)
+	if errors.Is(err, errTenantCapacityReached) {
+		writeError(w, http.StatusServiceUnavailable, "tenant_capacity_reached")
+		return
+	}
+	if err != nil {
+		if errors.Is(err, errTenantAuthInProgress) {
+			writeError(w, http.StatusConflict, "authentication_in_progress")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "session_restore_unavailable")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, snapshot)
+}
+
 func (s *service) tenantAuthStatus(w http.ResponseWriter, r *http.Request) {
 	if !s.tenantManagerReady(w) { return }
 	userID, ok := identityUserID(r.Context())
