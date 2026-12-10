@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net"
@@ -64,9 +65,9 @@ func clientIP(r *http.Request) string {
 }
 
 func (s *service) identityRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/app/register", s.registerAppUser)
-	mux.HandleFunc("POST /v1/app/login", s.loginAppUser)
-	mux.Handle("POST /v1/app/logout", s.requireIdentity(http.HandlerFunc(s.logoutAppUser)))
+	mux.Handle("POST /v1/app/register", s.protectWorker(http.HandlerFunc(s.registerAppUser)))
+	mux.Handle("POST /v1/app/login", s.protectWorker(http.HandlerFunc(s.loginAppUser)))
+	mux.Handle("POST /v1/app/logout", s.protectWorker(s.requireIdentity(http.HandlerFunc(s.logoutAppUser))))
 }
 
 type identityRequest struct {
@@ -136,6 +137,19 @@ func (s *service) loginAppUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, identityResponse{UserID:userID, Token:token, TokenType:"Bearer", ExpiresIn:int64(accessSessionLifetime.Seconds())})
+}
+
+
+func (s *service) protectWorker(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provided := strings.TrimSpace(r.Header.Get("X-RubiDesk-Worker-Token"))
+		if provided == "" || len(provided) != len(s.apiToken) ||
+			subtle.ConstantTimeCompare([]byte(provided), []byte(s.apiToken)) != 1 {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *service) requireIdentity(next http.Handler) http.Handler {
