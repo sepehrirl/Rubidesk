@@ -758,7 +758,15 @@ private fun ContactsScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ScreenHeader("اتصال حساب", "ورود امن به حساب روبیکا")
-        AppAccountCard(apiBase = apiBase, onTokenChanged = { appAccessToken = it })
+        AppAccountCard(apiBase = apiBase, onTokenChanged = { token ->
+            appAccessToken = token
+            if (token == null) {
+                status = "signed_out"
+                attemptId = ""
+                challengeId = ""
+                code = ""
+            }
+        })
         GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("آدرس درگاه RubiDesk", fontWeight = FontWeight.SemiBold)
