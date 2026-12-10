@@ -137,13 +137,15 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"service": "rubidesk-parsrubika", "status": "ok"})
 	})
-	disabled := s.protect(http.HandlerFunc(s.tenantIsolationUnavailable))
-	mux.Handle("POST /v1/auth/start", disabled)
-	mux.Handle("GET /v1/auth/status", disabled)
-	mux.Handle("POST /v1/auth/verify", disabled)
-	mux.Handle("GET /v1/chats", disabled)
-	mux.Handle("GET /v1/chats/{guid}/messages", disabled)
-	mux.Handle("POST /v1/messages", disabled)
+	tenantRoute := func(handler http.Handler) http.Handler {
+		return s.protectWorker(s.requireIdentity(handler))
+	}
+	mux.Handle("POST /v1/auth/start", tenantRoute(http.HandlerFunc(s.tenantStartAuth)))
+	mux.Handle("GET /v1/auth/status", tenantRoute(http.HandlerFunc(s.tenantAuthStatus)))
+	mux.Handle("POST /v1/auth/verify", tenantRoute(http.HandlerFunc(s.tenantVerifyAuth)))
+	mux.Handle("GET /v1/chats", tenantRoute(http.HandlerFunc(s.tenantGetChats)))
+	mux.Handle("GET /v1/chats/{guid}/messages", tenantRoute(http.HandlerFunc(s.tenantGetMessages)))
+	mux.Handle("POST /v1/messages", tenantRoute(http.HandlerFunc(s.tenantSendMessage)))
 	return mux
 }
 
