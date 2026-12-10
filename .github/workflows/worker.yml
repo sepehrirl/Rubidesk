@@ -24,9 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.12.0"
-          cache: npm
-          cache-dependency-path: cloudflare/worker/package.json
+          node-version: "24"
       - name: Install dependencies
         run: npm install --no-audit --no-fund --package-lock=false
       - name: Run Durable Object tests
