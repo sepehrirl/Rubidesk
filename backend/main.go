@@ -282,19 +282,23 @@ func (s *service) verifyAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Keep the read lock until the answer is queued so a concurrent auth
+	// restart cannot replace the challenge between validation and submission.
 	s.mu.RLock()
 	current := s.auth
 	pending := s.challenge
-	s.mu.RUnlock()
 	if current.AttemptID != req.AttemptID || current.ChallengeID != req.ChallengeID || pending == nil || pending.id != req.ChallengeID {
+		s.mu.RUnlock()
 		writeError(w, http.StatusConflict, "challenge_expired")
 		return
 	}
 
 	select {
 	case pending.answer <- code:
+		s.mu.RUnlock()
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "verification_submitted"})
 	default:
+		s.mu.RUnlock()
 		writeError(w, http.StatusConflict, "verification_already_submitted")
 	}
 }
