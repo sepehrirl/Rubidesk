@@ -48,7 +48,6 @@ func TestTenantStatusAndVerificationCannotCrossUsers(t *testing.T) {
 	defer db.Close()
 
 	aliceToken, bobToken := "rdb_alice_test_token_123456", "rdb_bob_test_token_123456"
-	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(aliceToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-alice"))
 	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(bobToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-bob"))
 	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(bobToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-bob"))
 	mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(aliceToken)).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-alice"))
