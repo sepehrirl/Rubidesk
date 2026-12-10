@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -50,7 +49,7 @@ type service struct {
 	cancel          context.CancelFunc
 	identity        *identityStore
 	limiter         *rateLimiter
-	tenantLimiter  *rateLimiter
+	tenantLimiter   *rateLimiter
 	tenantAccounts  *tenantAccountManager
 }
 
@@ -78,10 +77,18 @@ func main() {
 	}
 
 	db, err := openIdentityDB(context.Background(), databaseURL)
-	if err != nil { log.Fatalf("identity database: %v", err) }
+	if err != nil {
+		log.Fatalf("identity database: %v", err)
+	}
 	migration, err := os.ReadFile(filepath.Join("migrations", "0001_identity.sql"))
-	if err != nil { _ = db.Close(); log.Fatalf("read identity migration: %v", err) }
-	if _, err := db.Exec(string(migration)); err != nil { _ = db.Close(); log.Fatalf("apply identity migration: %v", err) }
+	if err != nil {
+		_ = db.Close()
+		log.Fatalf("read identity migration: %v", err)
+	}
+	if _, err := db.Exec(string(migration)); err != nil {
+		_ = db.Close()
+		log.Fatalf("apply identity migration: %v", err)
+	}
 	identityDB, identity := db, newIdentityStore(db)
 
 	dataDir := os.Getenv("DATA_DIR")
@@ -114,7 +121,9 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if identityDB != nil { defer identityDB.Close() }
+	if identityDB != nil {
+		defer identityDB.Close()
+	}
 
 	go func() {
 		<-ctx.Done()
@@ -122,7 +131,9 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdownCtx)
 		s.stopAccount()
-		if s.tenantAccounts != nil { s.tenantAccounts.StopAll() }
+		if s.tenantAccounts != nil {
+			s.tenantAccounts.StopAll()
+		}
 	}()
 
 	log.Printf("RubiDesk ParsRubika bridge listening on %s", server.Addr)
