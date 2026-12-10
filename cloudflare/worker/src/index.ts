@@ -4,7 +4,7 @@ export interface Env {
 }
 
 const allowedMethods = new Set(["GET", "POST"]);
-const allowedPath = /^\/v1\/(auth\/(start|status|verify)|chats(\/[^/]+\/messages)?|messages)$/;
+const allowedPath = /^\/v1\/(app\/(register|login|logout)|auth\/(start|status|verify)|chats(\/[^/]+\/messages)?|messages)$/;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -15,7 +15,7 @@ export default {
     if (!allowedMethods.has(request.method) || !allowedPath.test(url.pathname)) {
       return new Response("Not Found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
     }
-    if (!env.RUBIDESK_BRIDGE_ORIGIN || !env.RUBIDESK_API_TOKEN) {
+    if (!env.RUBIDESK_BRIDGE_ORIGIN) {
       return Response.json({ error: "bridge_not_configured" }, { status: 503 });
     }
     const origin = env.RUBIDESK_BRIDGE_ORIGIN.replace(/\/$/, "");
@@ -23,10 +23,21 @@ export default {
     if (upstreamUrl.protocol !== "https:") {
       return Response.json({ error: "upstream_must_use_https" }, { status: 503 });
     }
-    const headers = new Headers({
-      accept: "application/json",
-      authorization: "Bearer " + env.RUBIDESK_API_TOKEN,
-    });
+    const isAppIdentityRoute = url.pathname.startsWith("/v1/app/");
+    const headers = new Headers({ accept: "application/json" });
+    if (isAppIdentityRoute) {
+      // User sessions are validated by the backend identity store. Never replace
+      // or expose the private Worker-to-bridge credential on these routes.
+      const userAuthorization = request.headers.get("authorization");
+      if (url.pathname === "/v1/app/logout" && userAuthorization) {
+        headers.set("authorization", userAuthorization);
+      }
+    } else {
+      if (!env.RUBIDESK_API_TOKEN) {
+        return Response.json({ error: "bridge_not_configured" }, { status: 503 });
+      }
+      headers.set("authorization", "Bearer " + env.RUBIDESK_API_TOKEN);
+    }
     const contentType = request.headers.get("content-type");
     if (contentType) headers.set("content-type", contentType);
     const upstream = await fetch(upstreamUrl, {
