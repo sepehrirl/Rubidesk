@@ -265,9 +265,10 @@ func TestTenantRestoreStartsExactlyOnceWithoutPhone(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(sessionPath), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sessionPath, []byte("persisted-session-placeholder"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	store, err := storage.NewSQLiteStoreWithPassphrase(strings.TrimSuffix(sessionPath, storage.SQLiteSuffix), manager.sessionPassphrase(userID))
+	if err != nil { t.Fatal(err) }
+	if err := store.Save(storage.Record{Phone:"09120000000", Auth:"persisted-auth", GUID:"persisted-guid", UserAgent:"RubiDesk test", PrivateKey:"persisted-private-key"}); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
 
 	first, err := manager.Restore(userID)
 	if err != nil {
