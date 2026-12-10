@@ -555,7 +555,10 @@ private fun ContactsScreen() {
             error = ""
             try {
                 val result = action()
-                status = result.optString("status", status)
+                status = when (val next = result.optString("status", status)) {
+                    "verification_submitted" -> "authenticating"
+                    else -> next
+                }
                 attemptId = result.optString("attempt_id", attemptId)
                 challengeId = result.optString("challenge_id", challengeId)
                 hint = result.optString("hint", hint)
