@@ -2,30 +2,68 @@
 
 The Worker is the public HTTPS edge for Android. It forwards only the explicit
 API allow-list to the Go bridge. The APK must never contain the private
-Worker-to-bridge bearer token.
+Worker-to-bridge credential.
 
 ## Required configuration
 
 Set Worker environment values:
+
 - `RUBIDESK_BRIDGE_ORIGIN`: HTTPS origin of the deployed Go bridge, without a trailing slash.
-- `RUBIDESK_API_TOKEN`: secret matching the Go bridge environment variable. Required for legacy bridge routes; store it as a Worker secret.
+- `RUBIDESK_API_TOKEN`: secret matching the Go bridge environment variable. Store it as a Worker secret.
 
-The Go bridge also needs:
-- `DATABASE_URL`: PostgreSQL connection URL. On startup the bridge applies the checked-in identity schema migration.
-- `RUBIDESK_API_TOKEN`: private Worker-to-bridge credential.
-- `SESSION_PASSPHRASE`: encrypted ParsRubika session passphrase.
-- `DATA_DIR`: persistent writable data directory.
+The Go bridge requires:
 
-## App identity API
+- `DATABASE_URL`: PostgreSQL connection URL. Startup fails if it is missing; the bridge applies the checked-in identity schema migration.
+- `RUBIDESK_API_TOKEN`: private Worker-to-bridge credential (at least 32 bytes).
+- `SESSION_PASSPHRASE`: root secret used to derive per-user encrypted session passphrases (at least 32 bytes).
+- `DATA_DIR`: persistent writable data directory for encrypted Rubika sessions.
 
-- `POST /v1/app/register` — JSON `{ "username": "...", "password": "..." }`; returns a one-time bearer access token.
-- `POST /v1/app/login` — same JSON shape; returns a new bearer access token.
-- `POST /v1/app/logout` — requires the user's `Authorization: Bearer ...` token and revokes that session.
+Generate both secrets with a cryptographically secure random generator. The
+32-byte checks are minimum-length guards, not a substitute for secure secret
+generation or secret rotation.
 
-Identity routes require the private Worker credential in a dedicated header; the user bearer token is forwarded separately only for logout. Direct requests to the bridge origin are rejected, so restrict origin access to Cloudflare. Registration and login are rate-limited in each Go bridge process (5 requests per client IP per 15 minutes). Deployments with multiple bridge instances must add a shared/edge rate limiter.
+## Request authentication
 
-The bridge currently uses one process-local Rubika account for legacy chat routes. App identity is not yet a safe tenant boundary for Rubika chats; do not expose those routes as user-authenticated until per-user account/session isolation is implemented and tested.
+The Worker injects `X-RubiDesk-Worker-Token` on protected upstream requests.
+The Go bridge rejects requests without this credential. For app identity and
+Rubika account routes, the caller's independent app-user bearer token is
+forwarded separately; it is never replaced by the Worker credential.
 
-## Current deployment state
+- `POST /v1/app/register` and `POST /v1/app/login` — JSON
+  `{ "username": "...", "password": "..." }`; returns a bearer access token.
+- `GET /v1/app/session` — requires the user's bearer token and confirms the
+  app session.
+- `POST /v1/app/logout` — requires the user's bearer token and revokes it.
+- `POST /v1/auth/start`, `POST /v1/auth/restore`,
+  `GET /v1/auth/status`, `POST /v1/auth/verify`,
+  `GET /v1/chats`, `GET /v1/chats/{guid}/messages`, and
+  `POST /v1/messages` — require both Worker and app-user authentication.
 
-The source is committed, but no live upstream, database, or secrets are configured here. The Worker is not deployed or end-to-end verified.
+The Go bridge resolves the user ID from the authenticated app session, not
+from a client-supplied user ID. Account state, verification challenges, and
+encrypted session files are isolated per authenticated user. Logout stops
+that user's account and removes only that user's saved session.
+
+## Rate limiting and origin protection
+
+Registration and login are limited to 5 requests per client IP per 15 minutes.
+Authenticated tenant API requests are limited to 120 per user per minute.
+These Go limits are process-local. Multi-instance deployments need a shared
+rate limiter or Cloudflare edge rate limiting before scaling horizontally.
+
+The bridge trusts `CF-Connecting-IP` only when requests reach it through
+Cloudflare. Restrict the bridge origin at the network/firewall layer to
+Cloudflare egress (or another authenticated private path), and keep the Worker
+credential secret. The header check alone is not a network-level origin lock.
+
+## Persistence and deployment status
+
+Mount `DATA_DIR` on durable storage. The encrypted SQLite session files are
+per-user and must survive bridge restarts. PostgreSQL stores app identity data;
+it does not replace the persistent session volume.
+
+The repository contains source and configuration only. No live bridge, Worker,
+database, secrets, or end-to-end deployment has been configured or verified
+from this workspace. Do not treat the service as production-ready until origin
+restriction, durable-volume restore, multi-instance rate limiting, and
+end-to-end account tests have passed.
