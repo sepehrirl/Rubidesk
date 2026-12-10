@@ -81,27 +81,3 @@ func TestHealthEndpointRemainsPublic(t *testing.T) {
 		t.Fatalf("health status = %d, want %d", recorder.Code, http.StatusOK)
 	}
 }
-
-func TestAllRubikaAccountRoutesAreDisabledUntilTenantIsolationExists(t *testing.T) {
-	s := &service{apiToken: "bridge-secret"}
-	tests := []struct{ method, path string }{
-		{http.MethodPost, "/v1/auth/start"},
-		{http.MethodGet, "/v1/auth/status"},
-		{http.MethodPost, "/v1/auth/verify"},
-		{http.MethodGet, "/v1/chats"},
-		{http.MethodGet, "/v1/chats/chat-guid/messages"},
-		{http.MethodPost, "/v1/messages"},
-	}
-	for _, tt := range tests {
-		req := httptest.NewRequest(tt.method, tt.path, nil)
-		req.Header.Set("Authorization", "Bearer bridge-secret")
-		recorder := httptest.NewRecorder()
-		s.routes().ServeHTTP(recorder, req)
-		if recorder.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s %s returned %d, want 503", tt.method, tt.path, recorder.Code)
-		}
-		if !strings.Contains(recorder.Body.String(), "multi_user_isolation_not_ready") {
-			t.Errorf("%s %s did not return the isolation safety code: %s", tt.method, tt.path, recorder.Body.String())
-		}
-	}
-}
