@@ -19,6 +19,7 @@ var (
 	errTenantAlreadyConnected = errors.New("tenant already connected")
 	errTenantAttemptMismatch = errors.New("tenant authentication attempt mismatch")
 	errTenantChallengeMismatch = errors.New("tenant verification challenge mismatch")
+	errTenantCapacityReached = errors.New("tenant account capacity reached")
 )
 
 // tenantAccount owns every mutable Rubika state item for exactly one verified
@@ -36,6 +37,7 @@ type tenantAccountManager struct {
 	users map[string]*tenantAccount
 	dataDir string
 	rootPassphrase string
+	maxUsers int
 }
 
 func newTenantAccountManager(dataDir, rootPassphrase string) *tenantAccountManager {
@@ -43,6 +45,7 @@ func newTenantAccountManager(dataDir, rootPassphrase string) *tenantAccountManag
 		users: make(map[string]*tenantAccount),
 		dataDir: dataDir,
 		rootPassphrase: rootPassphrase,
+		maxUsers: 10000,
 	}
 }
 
@@ -54,6 +57,9 @@ func (m *tenantAccountManager) tenant(userID string) (*tenantAccount, error) {
 	defer m.mu.Unlock()
 	if tenant := m.users[userID]; tenant != nil {
 		return tenant, nil
+	}
+	if len(m.users) >= m.maxUsers {
+		return nil, errTenantCapacityReached
 	}
 	tenant := &tenantAccount{auth: authSnapshot{Status:"signed_out"}}
 	m.users[userID] = tenant
