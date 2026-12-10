@@ -44,6 +44,7 @@ type tenantAccountManager struct {
 	// launch is an internal seam for deterministic lifecycle tests. Production
 	// managers leave it nil and execute the real ParsRubika account runner.
 	launch func(context.Context, string, *tenantAccount, string, string)
+	listenRunner func(context.Context, *account.Account) error
 }
 
 func newTenantAccountManager(dataDir, rootPassphrase string) *tenantAccountManager {
@@ -252,15 +253,29 @@ func (m *tenantAccountManager) run(ctx context.Context, userID string, tenant *t
 	tenant.auth = authSnapshot{Status:"authenticated", AttemptID:attemptID}
 	tenant.mu.Unlock()
 
-	if err := acc.Listen(ctx); err != nil && ctx.Err() == nil {
-		tenant.mu.Lock()
-		if tenant.auth.AttemptID == attemptID {
-			tenant.auth = authSnapshot{Status:"disconnected", AttemptID:attemptID, Error:"rubika_connection_interrupted"}
-			tenant.account = nil
-		}
-		tenant.mu.Unlock()
-		_ = acc.Close()
+	m.listenAccount(ctx, tenant, attemptID, acc)
+}
+
+
+func (m *tenantAccountManager) listenAccount(ctx context.Context, tenant *tenantAccount, attemptID string, acc *account.Account) {
+	listen := acc.Listen
+	if m.listenRunner != nil {
+		listen = func(ctx context.Context) error { return m.listenRunner(ctx, acc) }
 	}
+	err := listen(ctx)
+
+	// ParsRubika's Listen owns the WebSocket reconnect loop. A context
+	// cancellation is an intentional stop/logout, not a connection failure.
+	// Only a terminal return while this attempt is still current may mark the
+	// tenant disconnected; an older runner must never overwrite a newer state.
+	tenant.mu.Lock()
+	if tenant.auth.AttemptID == attemptID && ctx.Err() == nil {
+		tenant.auth = authSnapshot{Status:"disconnected", AttemptID:attemptID, Error:"rubika_connection_interrupted"}
+		tenant.account = nil
+	}
+	tenant.mu.Unlock()
+	_ = acc.Close()
+	_ = err // Listen errors are represented by the safe state above, never exposed.
 }
 
 func (m *tenantAccountManager) waitForVerification(ctx context.Context, tenant *tenantAccount, attemptID, hint string) (string, error) {
