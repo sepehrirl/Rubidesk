@@ -41,7 +41,7 @@ func TestValidObjectGUID(t *testing.T) {
 }
 
 
-func TestProtectedRoutesRequireBearerTokenAndKeepTenantRoutesDisabled(t *testing.T) {
+func TestTenantRoutesRejectSharedBridgeBearerToken(t *testing.T) {
 	s := &service{
 		apiToken: "test-secret-token",
 		auth:     authSnapshot{Status: "signed_out"},
@@ -55,7 +55,7 @@ func TestProtectedRoutesRequireBearerTokenAndKeepTenantRoutesDisabled(t *testing
 	}{
 		{name: "missing token", wantStatus: http.StatusUnauthorized},
 		{name: "wrong token", token: "wrong-token", wantStatus: http.StatusUnauthorized},
-		{name: "valid bridge token still cannot access global account", token: "test-secret-token", wantStatus: http.StatusServiceUnavailable},
+		{name: "shared bridge bearer is not a Worker credential", token: "test-secret-token", wantStatus: http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
