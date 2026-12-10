@@ -81,3 +81,27 @@ func TestTenantStatusAndVerificationCannotCrossUsers(t *testing.T) {
 
 	if err := mock.ExpectationsWereMet(); err != nil { t.Fatal(err) }
 }
+
+
+func TestTenantAPIIsRateLimitedPerAuthenticatedUser(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	token := "rdb_rate_limit_test_token_123456"
+	for i := 0; i < 2; i++ {
+		mock.ExpectQuery("app_sessions").WithArgs(digestAccessToken(token)).
+			WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("usr-limited"))
+	}
+	s := &service{
+		apiToken: "worker-secret",
+		identity: newIdentityStore(db),
+		tenantLimiter: newRateLimiter(1, time.Minute),
+		tenantAccounts: newTenantAccountManager(t.TempDir(), "root-secret"),
+	}
+	first := tenantRequest(s, http.MethodGet, "/v1/auth/status", token, nil)
+	if first.Code != http.StatusOK { t.Fatalf("first request status = %d, want 200", first.Code) }
+	second := tenantRequest(s, http.MethodGet, "/v1/auth/status", token, nil)
+	if second.Code != http.StatusTooManyRequests { t.Fatalf("second request status = %d, want 429", second.Code) }
+	if second.Header().Get("Retry-After") != "60" { t.Fatalf("Retry-After = %q, want 60", second.Header().Get("Retry-After")) }
+	if err := mock.ExpectationsWereMet(); err != nil { t.Fatal(err) }
+}
