@@ -53,6 +53,11 @@ func (l *rateLimiter) allow(key string) bool {
 }
 
 func clientIP(r *http.Request) string {
+	// Cloudflare overwrites CF-Connecting-IP at its edge. Restrict direct
+	// access to the bridge origin so clients cannot supply this header themselves.
+	if forwarded := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(forwarded) != nil {
+		return forwarded
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil { return host }
 	return r.RemoteAddr
