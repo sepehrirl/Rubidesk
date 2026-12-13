@@ -17,7 +17,8 @@ RubiDesk is an Android-first alternative client concept for Rubika, focused on a
 
 - `app/`: Android application
 - `gradle/`: version catalog
-- `cloudflare/worker/`: minimal companion Worker health endpoint
+- `cloudflare/worker/`: Cloudflare HTTPS gateway, Durable Object rate limiter, and configuration
+- `deploy/`: private Docker Compose topology for the Go bridge, PostgreSQL, and Cloudflare Tunnel
 - `PRODUCT.md`: product scope
 - `ARCHITECTURE.md`: architecture and security boundaries
 - `ACCEPTANCE.md`: acceptance criteria
