@@ -69,10 +69,18 @@ an explicit migration plan.
 
 ## Origin protection
 
-The bridge trusts `CF-Connecting-IP` only when requests reach it through
-Cloudflare. Restrict the bridge origin at the network/firewall layer to
-Cloudflare egress (or another authenticated private path), and keep the Worker
-credential secret. The header check alone is not a network-level origin lock.
+Use the private deployment topology in [`deploy/README.md`](../../deploy/README.md).
+The Compose stack publishes no host port for the Go bridge; a Cloudflare Tunnel
+connector reaches `bridge:8080` over the private Docker network and creates the
+outbound connection to Cloudflare. Configure the Tunnel hostname as the
+Worker's HTTPS `RUBIDESK_BRIDGE_ORIGIN`, and do not point a public DNS record
+straight at the bridge host.
+
+The bridge trusts `CF-Connecting-IP` only when requests reach it through the
+Cloudflare path. A private Tunnel route plus no host port mapping prevents the
+normal direct-origin bypass. The Worker credential remains required as a
+separate application-layer control. Do not claim origin protection is active
+until the external direct-IP test in `deploy/README.md` has passed.
 
 ## Persistence and deployment status
 
