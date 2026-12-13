@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in deploy/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - rubidesk_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+
+  bridge:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ADDR: ":8080"
+      DATA_DIR: /data
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      RUBIDESK_API_TOKEN: ${RUBIDESK_API_TOKEN:?Set RUBIDESK_API_TOKEN in deploy/.env}
+      SESSION_PASSPHRASE: ${SESSION_PASSPHRASE:?Set SESSION_PASSPHRASE in deploy/.env}
+    volumes:
+      - rubidesk_sessions:/data
+    expose:
+      - "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    # Deliberately no "ports": the bridge is not published on the host.
+
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:?Pin CLOUDFLARED_IMAGE in deploy/.env}
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in deploy/.env}
+    depends_on:
+      - bridge
+    networks:
+      - backend
+
+networks:
+  backend:
+
+volumes:
+  rubidesk_postgres:
+  rubidesk_sessions:
