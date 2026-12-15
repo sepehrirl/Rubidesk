@@ -46,6 +46,10 @@ encrypted per-user session directory use named persistent volumes.
 
 - The bridge listens on container port 8080 and is only exposed to the private
   Compose network. There is intentionally no `ports:` entry.
+- The bridge container uses a read-only root filesystem, drops all Linux
+  capabilities, enables `no-new-privileges`, and has only a small `/tmp`
+  tmpfs plus the persistent `/data` volume writable.
+- The bridge health check must pass before the Tunnel connector starts.
 - Do not add a host port mapping, public reverse proxy, or public load-balancer
   route to the bridge.
 - At the host firewall and cloud-provider firewall, allow only the
