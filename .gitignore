@@ -14,14 +14,7 @@ captures/
 # Kotlin
 .kotlin/
 
-# Node
-node_modules/
-cloudflare/worker/.wrangler/
-
 # OS
 .DS_Store
 Thumbs.db
 
-# Deployment secrets
-.env
-**/.env

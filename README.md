@@ -1,28 +1,28 @@
 # RubiDesk
 
-**A New Dimension of Rubika.**
+**A visual skin concept for Rubika.**
 
-RubiDesk is an Android-first alternative client concept for Rubika, focused on a custom Liquid Glass interface and extensive theme customization.
+RubiDesk is an Android visual prototype focused on a refreshed Rubika-inspired interface, Liquid Glass styling, navigation, and theme customization.
 
-> Current status: Android UI, app identity, and an isolated per-user Rubika bridge API are implemented on the development branch. This is **not a production-connected release**: the bridge is not deployed, durable session recovery and origin restrictions are still pending, and end-to-end account connectivity has not been verified. Review Rubika's current terms and the third-party library's license before using a real account.
+## Scope
 
-## Current stack
+RubiDesk is only a visual skin/prototype:
+- It contains no independent account system.
+- It does not sign in to Rubika or access real chats, contacts, or messages.
+- It has no backend, database, Cloudflare service, or deployment server.
+- Sample conversations and contacts are fictional preview data.
+- Theme preferences are stored locally on the device.
+
+This standalone app does not modify the official Rubika app. Applying a theme inside the official app would require an extension or theme mechanism explicitly supported by Rubika.
+
+## Android app
 
 - Kotlin
 - Jetpack Compose + Material 3
 - Android DataStore for local theme preferences
-- Cloudflare Worker source is the intended public HTTPS gateway. It injects a private bridge credential and forwards the user's app session separately; it must not be bypassable through direct bridge-origin access.
-
-## Repository layout
-
-- `app/`: Android application
-- `gradle/`: version catalog
-- `cloudflare/worker/`: Cloudflare HTTPS gateway, Durable Object rate limiter, and configuration
-- `deploy/`: private Docker Compose topology for the Go bridge, PostgreSQL, and Cloudflare Tunnel
-- `PRODUCT.md`: product scope
-- `ARCHITECTURE.md`: architecture and security boundaries
-- `ACCEPTANCE.md`: acceptance criteria
-- `AGENTS.md`: engineering rules
+- Liquid Glass-inspired components
+- 12 built-in themes
+- Chat list, conversation preview, contacts preview, and Theme Studio
 
 ## Build
 
@@ -35,7 +35,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-The repository currently does not include the Gradle wrapper JAR. CI installs the pinned Gradle distribution directly. Generate a wrapper locally with:
+The repository does not include the Gradle wrapper JAR. CI installs the pinned Gradle distribution directly. Generate a wrapper locally with:
 
 ```bash
 gradle wrapper --gradle-version 8.13
@@ -43,12 +43,11 @@ gradle wrapper --gradle-version 8.13
 
 Then use `./gradlew` (or `gradlew.bat` on Windows).
 
-## Current demo behavior
+## Project structure
 
-- Chat list with clearly fictional sample conversations
-- Search and local filters
-- Contacts placeholder
-- Theme Studio with 12 built-in themes
-- Selected theme persisted locally
-
-The Android UI still includes demo conversation content. The development branch contains authenticated account API plumbing, but no deployed Rubika connection is available yet.
+- `app/`: Android UI and local theme preferences
+- `gradle/`: Gradle version catalog
+- `PRODUCT.md`: product scope
+- `ARCHITECTURE.md`: app architecture
+- `ACCEPTANCE.md`: visual prototype acceptance criteria
+- `AGENTS.md`: development rules

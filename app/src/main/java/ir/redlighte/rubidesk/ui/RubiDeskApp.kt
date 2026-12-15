@@ -40,13 +40,6 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,7 +51,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,12 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import ir.redlighte.rubidesk.data.local.AppTokenStore
-import ir.redlighte.rubidesk.data.remote.RubideskApi
-import ir.redlighte.rubidesk.data.remote.RubideskApiException
-import ir.redlighte.rubidesk.data.remote.isSecureApiBaseUrl
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import ir.redlighte.rubidesk.data.theme.ThemeCatalog
@@ -548,324 +534,30 @@ private fun ChatDetailScreen(
 }
 
 @Composable
-private fun AppAccountCard(apiBase: String, onTokenChanged: (String?) -> Unit) {
-    val context = LocalContext.current
-    val tokenStore = remember(context) { AppTokenStore(context) }
-    val validBase = isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var isRegister by rememberSaveable { mutableStateOf(false) }
-    var accessToken by remember { mutableStateOf(tokenStore.read()) }
-    var userId by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by rememberSaveable { mutableStateOf("") }
-    var initializedBase by rememberSaveable { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(apiBase) {
-        if (validBase && initializedBase != apiBase) {
-            initializedBase = apiBase
-            val saved = tokenStore.read()
-            if (saved != null) {
-                try {
-                    val session = RubideskApi(apiBase.trim().trimEnd('/')).appSession(saved)
-                    accessToken = saved
-                    onTokenChanged(saved)
-                    userId = session.optString("user_id")
-                    error = ""
-                } catch (_: Exception) {
-                    tokenStore.clear()
-                    accessToken = null
-                    onTokenChanged(null)
-                    userId = ""
-                }
-            }
-        }
-    }
-
-    fun showApiError(exception: Exception): String = when (exception) {
-        is RubideskApiException -> when (exception.statusCode) {
-            400 -> "اطلاعات واردشده معتبر نیست."
-            401 -> "نام کاربری یا رمز عبور اشتباه است."
-            409 -> "این نام کاربری قبلاً انتخاب شده است."
-            429 -> "تعداد درخواست‌ها زیاد است؛ ۱۵ دقیقه دیگر دوباره تلاش کن."
-            else -> "خطای سرویس: ${exception.errorCode}"
-        }
-        else -> exception.message ?: "ارتباط با سرویس برقرار نشد."
-    }
-
-    GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("حساب کاربری RubiDesk", fontWeight = FontWeight.SemiBold)
-            if (accessToken != null) {
-                Text("وارد شده‌ای", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                if (userId.isNotBlank()) Text("شناسه کاربر: $userId", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(
-                    onClick = {
-                        val currentToken = accessToken ?: return@Button
-                        scope.launch {
-                            busy = true
-                            error = ""
-                            try {
-                                RubideskApi(apiBase.trim().trimEnd('/')).logout(currentToken)
-                            } catch (e: Exception) {
-                                error = "نشست از سرور تأیید نشد؛ توکن محلی پاک شد. ${showApiError(e)}"
-                            } finally {
-                                tokenStore.clear()
-                                accessToken = null
-                                onTokenChanged(null)
-                                userId = ""
-                                password = ""
-                                busy = false
-                            }
-                        }
-                    },
-                    enabled = !busy && validBase,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("خروج از حساب") }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { isRegister = false; error = "" }, label = { Text("ورود") })
-                    AssistChip(onClick = { isRegister = true; error = "" }, label = { Text("ثبت‌نام") })
-                }
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("نام کاربری") },
-                    supportingText = { Text("۳ تا ۳۲ نویسه انگلیسی، عدد، نقطه، خط تیره یا زیرخط") }
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    label = { Text("رمز عبور") },
-                    supportingText = { Text("حداقل ۱۲ نویسه") }
-                )
-                Button(
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            error = ""
-                            try {
-                                val api = RubideskApi(apiBase.trim().trimEnd('/'))
-                                val result = if (isRegister) api.register(username.trim(), password) else api.login(username.trim(), password)
-                                val newToken = result.getString("access_token")
-                                tokenStore.save(newToken)
-                                accessToken = newToken
-                                onTokenChanged(newToken)
-                                userId = result.optString("user_id")
-                                password = ""
-                            } catch (e: Exception) {
-                                error = showApiError(e)
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    },
-                    enabled = !busy && validBase && username.isNotBlank() && password.length >= 12,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (busy) "در حال ارتباط..." else if (isRegister) "ساخت حساب" else "ورود به حساب")
-                }
-            }
-            if (busy) CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-            Text(
-                "توکن نشست فقط به‌صورت رمزنگاری‌شده با Android Keystore روی دستگاه نگهداری می‌شود.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                lineHeight = 17.sp
-            )
-        }
-    }
-}
-
-@Composable
 private fun ContactsScreen() {
-    var appAccessToken by remember { mutableStateOf<String?>(null) }
-    var apiBase by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var attemptId by rememberSaveable { mutableStateOf("") }
-    var challengeId by rememberSaveable { mutableStateOf("") }
-    var status by rememberSaveable { mutableStateOf("signed_out") }
-    var authErrorCode by rememberSaveable { mutableStateOf("") }
-    var hint by rememberSaveable { mutableStateOf("") }
-    var error by rememberSaveable { mutableStateOf("") }
-    var busy by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val contacts = listOf(
+        DemoChat("امیر", "مخاطب نمونه", "", "ا", online = true),
+        DemoChat("مادر", "مخاطب نمونه", "", "م", online = true),
+        DemoChat("سپیده", "مخاطب نمونه", "", "س"),
+        DemoChat("دوستان", "مخاطب نمونه", "", "د"),
+        DemoChat("همکاران", "مخاطب نمونه", "", "ه")
+    )
 
-    fun requireAppToken(): String = appAccessToken ?: throw IllegalStateException("ابتدا وارد حساب RubiDesk شو.")
-
-    fun runRequest(action: suspend () -> org.json.JSONObject) {
-        scope.launch {
-            busy = true
-            error = ""
-            try {
-                val result = action()
-                status = when (val next = result.optString("status", status)) {
-                    "verification_submitted" -> "authenticating"
-                    else -> next
-                }
-                attemptId = result.optString("attempt_id", attemptId)
-                challengeId = result.optString("challenge_id", challengeId)
-                hint = result.optString("hint", hint)
-                authErrorCode = result.optString("error")
-            } catch (e: Exception) {
-                error = when (e) {
-                    is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
-                        "خطای سرویس: ${e.errorCode} (کد ${e.statusCode})"
-                    else -> e.message ?: "ارتباط با سرویس برقرار نشد."
-                }
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    LaunchedEffect(status, apiBase, appAccessToken) {
-        if (status == "starting" || status == "restoring" || status == "authenticating") {
-            val appToken = appAccessToken ?: run { error = "ابتدا وارد حساب RubiDesk شو."; return@LaunchedEffect }
-            val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-            repeat(200) {
-                delay(1_500)
-                try {
-                    val snapshot = api.authStatus(appToken)
-                    status = snapshot.optString("status", status)
-                    attemptId = snapshot.optString("attempt_id", attemptId)
-                    challengeId = snapshot.optString("challenge_id", challengeId)
-                    hint = snapshot.optString("hint", hint)
-                    authErrorCode = snapshot.optString("error")
-                    if (status !in listOf("starting", "restoring", "authenticating")) return@LaunchedEffect
-                } catch (e: Exception) {
-                    error = when (e) {
-                        is ir.redlighte.rubidesk.data.remote.RubideskApiException ->
-                            "خطای سرویس: ${e.errorCode} (کد ${e.statusCode})"
-                        else -> e.message ?: "بررسی وضعیت ورود ناموفق بود."
-                    }
-                    return@LaunchedEffect
-                }
-            }
-            if (status == "starting" || status == "restoring" || status == "authenticating") {
-                error = "مهلت انتظار برای تأیید ورود تمام شد؛ وضعیت را دوباره بررسی کن."
-            }
-        }
-    }
-
-    val validBase = ir.redlighte.rubidesk.data.remote.isSecureApiBaseUrl(apiBase.trim().trimEnd('/'))
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp)
+            .padding(top = 18.dp)
     ) {
-        ScreenHeader("اتصال حساب", "ورود امن به حساب روبیکا")
-        AppAccountCard(apiBase = apiBase, onTokenChanged = { token ->
-            appAccessToken = token
-            if (token == null) {
-                status = "signed_out"
-                authErrorCode = ""
-                attemptId = ""
-                challengeId = ""
-                code = ""
-            }
-        })
-        GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("آدرس درگاه RubiDesk", fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = apiBase,
-                    onValueChange = { apiBase = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text("https://your-worker.workers.dev") },
-                    supportingText = { Text("فقط آدرس HTTPS؛ توکن محرمانه داخل برنامه وارد نمی‌شود.") }
-                )
-                Text("شماره موبایل", fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text("+98912...") }
-                )
-                Button(
-                    onClick = {
-                        val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                        runRequest { api.startLogin(phone.trim(), requireAppToken()) }
-                    },
-                    enabled = !busy && validBase && appAccessToken != null && phone.isNotBlank() && status !in listOf("starting", "restoring", "awaiting_verification", "authenticating", "authenticated"),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("درخواست کد تأیید") }
-
-                if (status in listOf("starting", "restoring", "awaiting_verification", "authenticating", "authenticated", "failed", "disconnected")) {
-                    Text("وضعیت: " + when (status) {
-                        "starting" -> "در حال شروع ورود"
-                        "restoring" -> "در حال بازیابی نشست ذخیره‌شده"
-                        "awaiting_verification" -> "منتظر کد تأیید"
-                        "authenticating" -> "در حال تأیید حساب"
-                        "authenticated" -> "حساب متصل شد"
-                        "disconnected" -> "اتصال قطع شد"
-                        "failed" -> "ورود ناموفق"
-                        else -> status
-                    }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                }
-                if (appAccessToken != null && validBase && status !in listOf("starting", "restoring", "awaiting_verification", "authenticating", "authenticated")) {
-                    OutlinedButton(
-                        onClick = {
-                            val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                            runRequest { api.restoreSession(requireAppToken()) }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("بازیابی نشست ذخیره‌شده") }
-                }
-                if (authErrorCode == "restore_temporarily_unavailable") {
-                    Text("ارتباط با روبیکا موقتاً برقرار نشد؛ نشست حفظ شده و می‌توانی بازیابی را دوباره امتحان کنی.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                } else if (authErrorCode == "saved_session_rejected" || authErrorCode == "saved_session_invalid") {
-                    Text("نشست ذخیره‌شده معتبر نیست؛ برای اتصال دوباره باید ورود تازه انجام شود.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                }
-                if (status == "awaiting_verification") {
-                    if (hint.isNotBlank()) Text("راهنما: $hint", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("کد تأیید روبیکا") }
-                    )
-                    Button(
-                        onClick = {
-                            val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                            runRequest { api.submitVerification(attemptId, challengeId, code.trim(), requireAppToken()) }
-                        },
-                        enabled = !busy && appAccessToken != null && code.isNotBlank() && attemptId.isNotBlank() && challengeId.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("ارسال کد") }
-                }
-                Button(
-                    onClick = {
-                        val api = ir.redlighte.rubidesk.data.remote.RubideskApi(apiBase.trim().trimEnd('/'))
-                        runRequest { api.authStatus(requireAppToken()) }
-                    },
-                    enabled = !busy && validBase && appAccessToken != null,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("به‌روزرسانی وضعیت") }
-                if (busy) CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-            }
-        }
-        GlassPanel(modifier = Modifier.fillMaxWidth(), corner = 22.dp) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("نکته امنیتی", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "کد تأیید را فقط در همین صفحه وارد کن؛ آن را برای هیچ‌کس ارسال نکن. درگاه فعلی هنوز به سرور زنده متصل نیست و تا زمان راه‌اندازی امن بک‌اند، ورود واقعی انجام نمی‌شود.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp
-                )
+        ScreenHeader("مخاطبین", "پیش‌نمایش ظاهری مخاطبین")
+        Spacer(Modifier.height(16.dp))
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            items(contacts, key = { it.name }) { contact ->
+                ChatRow(contact, onClick = { })
             }
         }
     }
